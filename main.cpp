@@ -10,7 +10,6 @@ extern "C" {
     void scriptWait(DWORD time);
 }
 
-#define WAIT scriptWait
 #include "inc/natives.h"
 
 void ShowNotify(const char* text) {
@@ -27,7 +26,7 @@ void ScriptMain() {
             ShowNotify("~g~Mod C++ iOS (.shv.dylib) da hoat dong!");
             notified = true;
         }
-        WAIT(0);
+        scriptWait(0);
     }
 }
 
