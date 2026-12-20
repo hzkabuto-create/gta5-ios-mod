@@ -1,4 +1,3 @@
-cpp
 #include "inc/main.h"
 #include "inc/natives.h"
 #include "inc/types.h"
@@ -8,6 +7,16 @@ cpp
 #include <cstring>
 #include <cmath>
 #include <vector>
+
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef DLL_PROCESS_ATTACH
+#define DLL_PROCESS_ATTACH 1
+#endif
+#ifndef DLL_PROCESS_DETACH
+#define DLL_PROCESS_DETACH 0
+#endif
 
 extern "C" {
     void scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
@@ -352,7 +361,7 @@ static void EnterGarageInterior(int propIdx, Vehicle enteringVeh) {
         }
     }
 
-    TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+    AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
     ENTITY::SET_ENTITY_COORDS(ped, 228.15f, -993.37f, -99.00f, false, false, false, true);
     ENTITY::SET_ENTITY_HEADING(ped, 0.0f);
 
@@ -903,7 +912,7 @@ void ScriptMain() {
     }
 }
 
-extern "C" BOOL DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
+extern "C" BOOL DllMain(HMODULE hInstance, DWORD reason, void* lpReserved) {
     switch (reason) {
         case DLL_PROCESS_ATTACH:
             scriptRegister(hInstance, ScriptMain);
