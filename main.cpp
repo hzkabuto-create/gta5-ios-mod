@@ -1,3 +1,4 @@
+cpp
 #include "inc/main.h"
 #include "inc/natives.h"
 #include "inc/types.h"
@@ -8,7 +9,6 @@
 #include <cmath>
 #include <vector>
 
-// Đảm bảo tương thích tuyệt đối với trình nạp posthook arm64 trên iOS
 extern "C" {
     void scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
     void scriptUnregister(HMODULE module);
@@ -18,8 +18,7 @@ extern "C" {
 // ============================================================================
 // CẤU HÌNH ĐIỀU KHIỂN CHUẨN GỐC & CHỐNG XUNG ĐỘT CẢM ỨNG IPHONE
 // ============================================================================
-// Nút D-Pad Phải (Control 74 - Bật đèn pha / Tương tác phụ): Không làm nhảy (X) hay đánh
-#define INPUT_OPEN_PHONE 74   
+#define INPUT_OPEN_PHONE 74   // Nút D-Pad Phải / Phím H: Mở/Đóng Điện Thoại RP
 #define INPUT_CONTEXT    51   // E / Nút tương tác ngữ cảnh
 #define INPUT_UP         172  // D-Pad Lên
 #define INPUT_DOWN       173  // D-Pad Xuống
@@ -104,12 +103,10 @@ static const char* g_ItemNames[ITEM_COUNT] = {
 static const int g_ItemPrices[ITEM_COUNT] = { 15, 25, 8, 10, 12, 120, 50, 250 };
 static int g_Inventory[ITEM_COUNT] = { 2, 0, 2, 1, 0, 1, 1, 0 };
 
-// Xăng xe & Thời gian thuê nhà
 static Vehicle g_LastVehicle = 0;
 static float g_CurrentFuel = 100.0f;
 static int g_LastRentDay = -1;
 
-// Trạng thái nội thất & Gara
 static bool g_InGarage = false;
 static int g_CurrentGaragePropIdx = -1;
 static Vehicle g_GarageSpawnedCars[10] = { 0 };
@@ -117,12 +114,10 @@ static Vehicle g_GarageSpawnedCars[10] = { 0 };
 static bool g_InBuilding = false;
 static int g_CurrentBuildingIdx = -1;
 
-// Giao diện Điện thoại
 static bool g_PhoneOpen = false;
 static int g_MenuTab = 0;
 static int g_MenuCursor = 0;
 
-// Danh sách 6 Bất động sản & Gara 10 xe chuẩn SPA II
 static PropertyData g_Properties[6] = {
     { "Eclipse Towers Penthouse", 500000, 4500, -773.40f, 312.00f, 85.70f, -796.60f, 303.20f, 85.70f, -793.20f, 298.50f, 85.70f, 180.0f, -1, false, {}, 0 },
     { "3 Alta Street Apt 57",     220000, 2200, -262.80f, -965.40f, 31.22f, -284.50f, -989.50f, 24.13f, -289.00f, -994.00f, 24.13f, 160.0f, -1, false, {}, 0 },
@@ -132,7 +127,6 @@ static PropertyData g_Properties[6] = {
     { "4401 Procopio Dr House",   165000, 1600, -14.80f, 6654.20f, 31.50f, -23.50f, 6645.00f, 31.20f, -28.00f, 6640.00f, 31.20f, 135.0f, -1, false, {}, 0 }
 };
 
-// Tọa độ 10 ô đỗ xe trong hầm Gara High-End
 static const float g_GarageSlotCoords[10][4] = {
     { 223.4f, -1001.0f, -99.0f, 270.0f },
     { 223.4f, -996.0f,  -99.0f, 270.0f },
@@ -146,7 +140,6 @@ static const float g_GarageSlotCoords[10][4] = {
     { 233.3f, -981.0f,  -99.0f, 90.0f  }
 };
 
-// Địa điểm mở cửa vào trực tiếp (Không hiệu ứng camera xoay chống kẹt máy)
 static InteriorLocation g_Buildings[4] = {
     { "Cua Hang 24/7 Strawberry", 52, 2, "", 25.70f, -1347.30f, 29.49f, 28.50f, -1344.20f, 29.49f, 270.0f, 0, 0 },
     { "Cua Hang 24/7 Vinewood",   52, 2, "", 373.80f, 325.80f, 103.56f, 376.50f, 328.50f, 103.56f, 255.0f, 0, 0 },
@@ -154,7 +147,6 @@ static InteriorLocation g_Buildings[4] = {
     { "Quan An & Bar Tequi-la-la",93, 5, "v_rockclub", -565.10f, 276.60f, 83.13f, -560.50f, 281.20f, 82.17f, 265.0f, 0, 0 }
 };
 
-// 8 Trạm xăng chính phủ
 static GasStation g_GasStations[8] = {
     { -70.21f, -1761.79f, 29.53f, 0 },
     { 265.64f, -1261.30f, 29.29f, 0 },
@@ -170,13 +162,13 @@ static GasStation g_GasStations[8] = {
 // HÀM TIỆN ÍCH CƠ BẢN & TIỀN TỆ GỐC
 // ============================================================================
 static void Notify(const char* text) {
-    UI::_SET_NOTIFICATION_TEXT_ENTRY("STRING");
+    UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
     UI::_DRAW_NOTIFICATION(false, false);
 }
 
 static void ShowHelp(const char* text) {
-    UI::_SET_TEXT_COMPONENT_FORMAT("STRING");
+    UI::_SET_TEXT_COMPONENT_FORMAT((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
     UI::_DISPLAY_HELP_TEXT_FROM_STRING_LABEL(0, 0, 1, -1);
 }
@@ -189,23 +181,23 @@ static void DrawText2D(const char* text, float x, float y, float scale, int r, i
     UI::SET_TEXT_DROP_SHADOW();
     UI::SET_TEXT_EDGE(1, 0, 0, 0, 255);
     UI::SET_TEXT_CENTRE(center);
-    UI::_SET_TEXT_ENTRY("STRING");
+    UI::_SET_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
     UI::_DRAW_TEXT(x, y);
 }
 
 static int GetCurrentCharIndex() {
     Hash model = ENTITY::GET_ENTITY_MODEL(PLAYER::PLAYER_PED_ID());
-    if (model == GAMEPLAY::GET_HASH_KEY("player_zero")) return 0; // Michael
-    if (model == GAMEPLAY::GET_HASH_KEY("player_one"))  return 1; // Franklin
-    if (model == GAMEPLAY::GET_HASH_KEY("player_two"))  return 2; // Trevor
+    if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_zero")) return 0; // Michael
+    if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_one"))  return 1; // Franklin
+    if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_two"))  return 2; // Trevor
     return 0;
 }
 
 static Hash GetStatHashForChar(int charIdx) {
-    if (charIdx == 0) return GAMEPLAY::GET_HASH_KEY("SP0_TOTAL_CASH");
-    if (charIdx == 1) return GAMEPLAY::GET_HASH_KEY("SP1_TOTAL_CASH");
-    return GAMEPLAY::GET_HASH_KEY("SP2_TOTAL_CASH");
+    if (charIdx == 0) return GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
+    if (charIdx == 1) return GAMEPLAY::GET_HASH_KEY((char*)"SP1_TOTAL_CASH");
+    return GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
 }
 
 static int GetCharCash(int charIdx) {
@@ -344,7 +336,7 @@ static void EnterGarageInterior(int propIdx, Vehicle enteringVeh) {
         SaveRPData();
     }
 
-    STREAMING::REQUEST_IPL("apa_v_mp_h_01_a");
+    STREAMING::REQUEST_IPL((char*)"apa_v_mp_h_01_a");
     scriptWait(150);
 
     ClearSpawnedGarageCars();
@@ -500,7 +492,7 @@ static void UpdateSurvivalAndFuel(int deltaMs) {
     if (g_Hunger < 15.0f || g_Thirst < 15.0f || g_Sleep < 15.0f) {
         CONTROLS::DISABLE_CONTROL_ACTION(0, 21, true);
         if (g_Sleep < 10.0f) {
-            GRAPHICS::SET_TIMECYCLE_MODIFIER("drug_driving_blend01");
+            GRAPHICS::SET_TIMECYCLE_MODIFIER((char*)"drug_driving_blend01");
         }
     } else {
         GRAPHICS::CLEAR_TIMECYCLE_MODIFIER();
@@ -898,7 +890,7 @@ void ScriptMain() {
             RefreshBlips();
         }
 
-        bool onMission = PLAYER::GET_MISSION_FLAG() || CUTSCENE::IS_CUTSCENE_ACTIVE();
+        bool onMission = GAMEPLAY::GET_MISSION_FLAG() || CUTSCENE::IS_CUTSCENE_ACTIVE();
         if (!onMission) {
             UpdateDailyRentIncome();
             UpdateSurvivalAndFuel(deltaMs);
@@ -911,7 +903,7 @@ void ScriptMain() {
     }
 }
 
-extern "C" BOOL APIENTRY DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
+extern "C" BOOL DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
     switch (reason) {
         case DLL_PROCESS_ATTACH:
             scriptRegister(hInstance, ScriptMain);
