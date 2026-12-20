@@ -1,12 +1,10 @@
-
-#define HMODULE void*
 #include "inc/main.h"
 #include "inc/natives.h"
 #include "inc/types.h"
 #include "inc/enums.h"
 
 void ShowNotify(const char* text) {
-    UI::_SET_NOTIFICATION_TEXT_ENTRY("STRING");
+    UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
     UI::_DRAW_NOTIFICATION(false, true);
 }
@@ -14,7 +12,8 @@ void ShowNotify(const char* text) {
 void ScriptMain() {
     bool notified = false;
     while (true) {
-        if (!notified && PLAYER::DOES_ENTITY_EXIST(PLAYER::PLAYER_PED_ID())) {
+        Ped playerPed = PLAYER::PLAYER_PED_ID();
+        if (!notified && ENTITY::DOES_ENTITY_EXIST(playerPed)) {
             ShowNotify("~g~Mod C++ iOS (.shv.dylib) da hoat dong!");
             notified = true;
         }
