@@ -1,9 +1,17 @@
-extern "C" {
-#include "inc/main.h"
-}
-#include "inc/natives.h"
 #include "inc/types.h"
 #include "inc/enums.h"
+
+extern "C" {
+    void scriptRegister(HMODULE module, void(*LP_SCRIPT_MAIN)());
+    void scriptUnregister(HMODULE module);
+    void nativeInit(UINT64 hash);
+    void nativePush64(UINT64 val);
+    PUINT64 nativeCall();
+    void scriptWait(DWORD time);
+}
+
+#define WAIT scriptWait
+#include "inc/natives.h"
 
 void ShowNotify(const char* text) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
