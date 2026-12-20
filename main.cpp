@@ -136,6 +136,21 @@ static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) 
     return dx * dx + dy * dy + dz * dz;
 }
 
+static float DistXYSq(float x1, float y1, float x2, float y2) {
+    float dx = x1 - x2;
+    float dy = y1 - y2;
+    return dx * dx + dy * dy;
+}
+
+static bool IsNear2D(float x1, float y1, float z1, float x2, float y2, float z2, float rXY, float maxDZ) {
+    return (DistXYSq(x1, y1, x2, y2) <= rXY * rXY) && (std::fabs(z1 - z2) <= maxDZ);
+}
+
+static bool ControlJustPressed(int control) {
+    return (CONTROLS::IS_CONTROL_JUST_PRESSED(0, control) != FALSE) ||
+           (CONTROLS::IS_DISABLED_CONTROL_JUST_PRESSED(0, control) != FALSE);
+}
+
 static void ShowNotification(const char* msg) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)msg);
@@ -164,10 +179,10 @@ static void DrawText2D(const char* text, float x, float y, float scale,
 
 static void DrawSafeMarker(float x, float y, float z, int r, int g, int b, int a) {
     GRAPHICS::DRAW_MARKER(
-        1, x, y, z - 0.98f,
+        1, x, y, z - 0.65f,
         0.0f, 0.0f, 0.0f,
         0.0f, 0.0f, 0.0f,
-        1.15f, 1.15f, 0.45f,
+        1.60f, 1.60f, 1.00f,
         r, g, b, a,
         FALSE, FALSE, 2, FALSE, NULL, NULL, FALSE
     );
@@ -527,13 +542,13 @@ static void RenderBuyManageMenu() {
     }
 
     int maxItems = owned ? 3 : 2;
-    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP)) {
+    if (ControlJustPressed(INPUT_UP)) {
         g_MenuCursor = (g_MenuCursor - 1 + maxItems) % maxItems;
-    } else if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) {
+    } else if (ControlJustPressed(INPUT_DOWN)) {
         g_MenuCursor = (g_MenuCursor + 1) % maxItems;
-    } else if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) {
+    } else if (ControlJustPressed(INPUT_CANCEL)) {
         g_BuyMenuOpen = false;
-    } else if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+    } else if (ControlJustPressed(INPUT_SELECT)) {
         if (!owned) {
             if (g_MenuCursor == 0) {
                 if (GetCharCash(myChar) >= p.price) {
@@ -623,10 +638,11 @@ void ScriptMain() {
 
         // Khi đang ở bên trong Garage 10 xe
         if (g_InGarage && g_CurrentGarageIdx >= 0) {
-            DrawSafeMarker(kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 70, 180, 255, 160);
-            if (DistSq(pos.x, pos.y, pos.z, kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ) < 4.0f) {
-                ShowHelp("Bam ~INPUT_CONTEXT~ (Goi y) de di bo ra ngoai");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+            DrawSafeMarker(kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 70, 180, 255, 185);
+            if (IsNear2D(pos.x, pos.y, pos.z, kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 2.8f, 3.5f)) {
+                DrawText2D("Bam [Dung / D-Pad Phai] de di bo ra ngoai", 0.50f, 0.08f, 0.36f, 255, 255, 255, 255, true);
+                ShowHelp("Bam ~INPUT_CONTEXT~ de di bo ra ngoai");
+                if (ControlJustPressed(INPUT_CONTEXT)) {
                     ExitGarage(-1);
                     continue;
                 }
@@ -634,8 +650,9 @@ void ScriptMain() {
 
             if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) {
                 Vehicle curVeh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
-                ShowHelp("Bam ~INPUT_CONTEXT~ (Goi y) de lai xe ra duong");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                DrawText2D("Bam [Dung / D-Pad Phai] de lai xe ra duong", 0.50f, 0.08f, 0.36f, 255, 230, 120, 255, true);
+                ShowHelp("Bam ~INPUT_CONTEXT~ de lai xe ra duong");
+                if (ControlJustPressed(INPUT_CONTEXT)) {
                     int slot = -1;
                     for (int i = 0; i < kMaxCarsPerGarage; ++i) {
                         if (g_SpawnedCars[i] == curVeh) {
@@ -650,42 +667,53 @@ void ScriptMain() {
             continue;
         }
 
-        // Ở ngoài thế giới: chỉ vẽ marker & kiểm tra tương tác khi đứng gần (< 15m)
+        // Ở ngoài thế giới: vẽ marker rõ ràng từ 35m và nới rộng vùng bấm (XY 4.0m, Z 4.5m)
         bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
         for (int i = 0; i < kMaxProperties; ++i) {
             Property& p = g_Properties[i];
 
-            float dHouseSq = DistSq(pos.x, pos.y, pos.z, p.housePos.x, p.housePos.y, p.housePos.z);
-            if (dHouseSq < 225.0f) { // < 15m
+            float dHouseXYSq = DistXYSq(pos.x, pos.y, p.housePos.x, p.housePos.y);
+            if (dHouseXYSq < 1225.0f) { // < 35m
                 if (p.ownerChar == myChar) {
-                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 60, 220, 120, 150);
+                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 60, 220, 120, 185);
                 } else {
-                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 80, 165, 255, 150);
+                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 80, 165, 255, 185);
                 }
 
-                if (dHouseSq < 4.84f && !inVeh) { // < 2.2m
-                    ShowHelp("Bam ~INPUT_CONTEXT~ (Goi y) de quan ly Nha & Garage");
-                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                        if (p.ownerChar != -1 && p.ownerChar != myChar) {
-                            ShowNotification("Nha nay da thuoc ve nhan vat khac.");
-                        } else {
-                            g_SelectedPropIdx = i;
-                            g_MenuCursor = 0;
-                            g_BuyMenuOpen = true;
+                if (dHouseXYSq < 144.0f && !inVeh) { // < 12m: hiện khoảng cách để dễ đứng đúng chỗ
+                    float distM = std::sqrt(dHouseXYSq);
+                    bool inRange = IsNear2D(pos.x, pos.y, pos.z, p.housePos.x, p.housePos.y, p.housePos.z, 4.0f, 4.5f);
+                    char tip[128];
+                    if (inRange) {
+                        std::snprintf(tip, sizeof(tip), "%s - Bam [Dung / D-Pad Phai] de mua / quan ly", p.name);
+                        DrawText2D(tip, 0.50f, 0.08f, 0.36f, 120, 255, 160, 255, true);
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de mua / quan ly Nha & Garage");
+                        if (ControlJustPressed(INPUT_CONTEXT)) {
+                            if (p.ownerChar != -1 && p.ownerChar != myChar) {
+                                ShowNotification("Nha nay da thuoc ve nhan vat khac.");
+                            } else {
+                                g_SelectedPropIdx = i;
+                                g_MenuCursor = 0;
+                                g_BuyMenuOpen = true;
+                            }
+                            break;
                         }
-                        break;
+                    } else {
+                        std::snprintf(tip, sizeof(tip), "%s (cach %.1fm)", p.name, distM);
+                        DrawText2D(tip, 0.50f, 0.08f, 0.33f, 220, 235, 255, 235, true);
                     }
                 }
             }
 
             // Cổng chạy xe vào Garage 10 chỗ
             if (p.ownerChar == myChar && inVeh) {
-                float dGarSq = DistSq(pos.x, pos.y, pos.z, p.garagePos.x, p.garagePos.y, p.garagePos.z);
-                if (dGarSq < 225.0f) {
-                    DrawSafeMarker(p.garagePos.x, p.garagePos.y, p.garagePos.z, 255, 200, 50, 155);
-                    if (dGarSq < 12.25f) { // < 3.5m
-                        ShowHelp("Bam ~INPUT_CONTEXT~ (Goi y) de cat xe vao Garage 10 cho");
-                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                float dGarXYSq = DistXYSq(pos.x, pos.y, p.garagePos.x, p.garagePos.y);
+                if (dGarXYSq < 1225.0f) { // < 35m
+                    DrawSafeMarker(p.garagePos.x, p.garagePos.y, p.garagePos.z, 255, 200, 50, 185);
+                    if (IsNear2D(pos.x, pos.y, pos.z, p.garagePos.x, p.garagePos.y, p.garagePos.z, 4.5f, 4.5f)) {
+                        DrawText2D("Bam [Dung / D-Pad Phai] de cat xe vao Garage 10 cho", 0.50f, 0.08f, 0.36f, 255, 225, 110, 255, true);
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de cat xe vao Garage 10 cho");
+                        if (ControlJustPressed(INPUT_CONTEXT)) {
                             ParkCurrentVehicleIntoGarage(i);
                             break;
                         }
