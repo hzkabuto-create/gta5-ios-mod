@@ -19,7 +19,7 @@ jobs:
             -arch arm64 \
             -miphoneos-version-min=15.0 \
             -isysroot "$SDK_PATH" \
-            -I./inc \
+            -I./inc -isystem ./inc \
             -std=c++17 \
             -O2 \
             -shared \
