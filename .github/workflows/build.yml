@@ -1,0 +1,36 @@
+name: Build GTA5 iOS Mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-dylib:
+    runs-on: macos-14
+    steps:
+      - name: Lay ma nguon
+        uses: actions/checkout@v4
+
+      - name: Bien dich file .shv.dylib cho iOS (arm64)
+        run: |
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang++ \
+            -arch arm64 \
+            -miphoneos-version-min=15.0 \
+            -isysroot "$SDK_PATH" \
+            -I./inc \
+            -std=c++17 \
+            -O2 \
+            -shared \
+            -fPIC \
+            -undefined dynamic_lookup \
+            main.cpp \
+            -o MyFirstMod.shv.dylib
+          codesign --force --sign - MyFirstMod.shv.dylib
+
+      - name: Dong goi file thanh pham
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyFirstMod-iOS
+          path: MyFirstMod.shv.dylib
