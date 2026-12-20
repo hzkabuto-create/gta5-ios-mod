@@ -138,14 +138,14 @@ static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) 
 
 static void ShowNotification(const char* msg) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
-    UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME((char*)msg);
+    UI::_ADD_TEXT_COMPONENT_STRING((char*)msg);
     UI::_DRAW_NOTIFICATION(FALSE, TRUE);
 }
 
 static void ShowHelp(const char* msg) {
-    UI::BEGIN_TEXT_COMMAND_DISPLAY_HELP((char*)"STRING");
-    UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME((char*)msg);
-    UI::END_TEXT_COMMAND_DISPLAY_HELP(0, FALSE, TRUE, -1);
+    UI::_SET_TEXT_COMPONENT_FORMAT((char*)"STRING");
+    UI::_ADD_TEXT_COMPONENT_STRING((char*)msg);
+    UI::_DISPLAY_HELP_TEXT_FROM_STRING_LABEL(0, FALSE, TRUE, -1);
 }
 
 static void DrawText2D(const char* text, float x, float y, float scale,
@@ -157,9 +157,9 @@ static void DrawText2D(const char* text, float x, float y, float scale,
     UI::SET_TEXT_DROP_SHADOW();
     UI::SET_TEXT_OUTLINE();
     UI::SET_TEXT_CENTRE(center ? TRUE : FALSE);
-    UI::BEGIN_TEXT_COMMAND_DISPLAY_TEXT((char*)"STRING");
-    UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME((char*)text);
-    UI::END_TEXT_COMMAND_DISPLAY_TEXT(x, y);
+    UI::_SET_TEXT_ENTRY((char*)"STRING");
+    UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+    UI::_DRAW_TEXT(x, y);
 }
 
 static void DrawSafeMarker(float x, float y, float z, int r, int g, int b, int a) {
@@ -215,8 +215,12 @@ static FILE* OpenSaveFile(const char* mode) {
     const char* home = std::getenv("HOME");
     if (home && home[0] != '\0') {
         char docPath[512];
-        std::snprintf(docPath, sizeof(docPath), "%s/Documents/SPA2_Garage_iOS.dat", home);
+        std::snprintf(docPath, sizeof(docPath), "%s/Documents/GTAV/mods/scripthook/scripts/SPA2_Garage_iOS.dat", home);
         FILE* f = std::fopen(docPath, mode);
+        if (f) return f;
+
+        std::snprintf(docPath, sizeof(docPath), "%s/Documents/SPA2_Garage_iOS.dat", home);
+        f = std::fopen(docPath, mode);
         if (f) return f;
     }
     FILE* f = std::fopen("scripts/SPA2_Garage_iOS.dat", mode);
@@ -300,7 +304,7 @@ static void RefreshBlips() {
         }
 
         UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME((char*)p.name);
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)p.name);
         UI::END_TEXT_COMMAND_SET_BLIP_NAME(p.blip);
     }
 }
@@ -350,7 +354,7 @@ static void EnsureGarageInteriorLoaded() {
     int interiorId = INTERIOR::GET_INTERIOR_AT_COORDS(kGarageCenterX, kGarageCenterY, kGarageCenterZ);
     if (interiorId != 0) {
         g_PinnedInteriorId = interiorId;
-        INTERIOR::PIN_INTERIOR_IN_MEMORY(interiorId);
+        INTERIOR::_0x2CA429C029CCF247(interiorId);
         INTERIOR::REFRESH_INTERIOR(interiorId);
 
         int tries = 0;
@@ -474,7 +478,7 @@ static void ParkCurrentVehicleIntoGarage(int propIdx) {
         sc.plate[0] = '\0';
     }
 
-    TASK::TASK_LEAVE_VEHICLE(ped, veh, 16);
+    AI::TASK_LEAVE_VEHICLE(ped, veh, 16);
     VEHICLE::DELETE_VEHICLE(&veh);
     SaveGarageData();
 
@@ -692,15 +696,44 @@ void ScriptMain() {
     }
 }
 
-void DllMain(void* hInstance, unsigned int reason, void* reserved) {
+static bool    g_ScriptRegistered = false;
+static HMODULE g_ModuleHandle     = 0;
+
+static void RegisterModScript(HMODULE hMod) {
+    if (g_ScriptRegistered) return;
+    g_ModuleHandle = (hMod != 0) ? hMod : (HMODULE)&g_ScriptRegistered;
+    scriptRegister(g_ModuleHandle, ScriptMain);
+    g_ScriptRegistered = true;
+}
+
+static void UnregisterModScript() {
+    if (!g_ScriptRegistered) return;
+    ClearGarageCars();
+    ReleaseGarageInterior();
+    scriptUnregister(g_ModuleHandle);
+    g_ScriptRegistered = false;
+}
+
+// Chạy tự động khi iOS / posthook nạp file .dylib bằng dlopen()
+__attribute__((constructor))
+static void OnDylibLoad() {
+    RegisterModScript(0);
+}
+
+__attribute__((destructor))
+static void OnDylibUnload() {
+    UnregisterModScript();
+}
+
+// Xuất đúng tên C (không bị name-mangling) để tương thích nếu loader gọi DllMain
+extern "C" __attribute__((visibility("default")))
+void DllMain(HMODULE hInstance, unsigned int reason, void* reserved) {
     switch (reason) {
         case DLL_PROCESS_ATTACH:
-            scriptRegister(hInstance, ScriptMain);
+            RegisterModScript(hInstance);
             break;
         case DLL_PROCESS_DETACH:
-            ClearGarageCars();
-            ReleaseGarageInterior();
-            scriptUnregister(hInstance);
+            UnregisterModScript();
             break;
     }
 }
