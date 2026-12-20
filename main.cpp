@@ -50,7 +50,9 @@ Hash GetCashStat(Ped ped) {
 void TeleportPed(Ped ped, float x, float y, float z) {
     int interior = INTERIOR::GET_INTERIOR_AT_COORDS(x, y, z);
     if (interior != 0) {
-        INTERIOR::PIN_INTERIOR_IN_MEMORY(interior);
+        nativeInit(0x2CA429C029CCF247ULL); // PIN_INTERIOR_IN_MEMORY
+        nativePush64(interior);
+        nativeCall();
         INTERIOR::REFRESH_INTERIOR(interior);
     }
     ENTITY::SET_ENTITY_COORDS(ped, x, y, z, false, false, false, true);
@@ -133,7 +135,7 @@ void ScriptMain() {
     }
 }
 
-extern "C" __attribute__((visibility("default"))) bool DllMain(HMODULE hInstance, DWORD reason, LPVOID lpReserved) {
+extern "C" __attribute__((visibility("default"))) bool DllMain(HMODULE hInstance, DWORD reason, void* lpReserved) {
     if (reason == 1) {
         scriptRegister(hInstance, ScriptMain);
     } else if (reason == 0) {
