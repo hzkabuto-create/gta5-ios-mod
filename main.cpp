@@ -677,7 +677,7 @@ static void StoreCurrentVehicle(int idx) {
         sc.plate[0] = '\0';
     }
 
-    TASK::TASK_LEAVE_VEHICLE(ped, veh, 16);
+    AI::TASK_LEAVE_VEHICLE(ped, veh, 16);
     ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(&veh);
     VEHICLE::DELETE_VEHICLE(&veh);
     SaveData();
