@@ -1,0 +1,53 @@
+name: Optimize Spooner XML for iOS
+
+on:
+  push:
+    paths:
+      - 'xml_input/**'
+  workflow_dispatch:
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Filter XML Placements
+        run: |
+          mkdir -p xml_output
+          python3 - << 'EOF'
+          import glob, os, xml.etree.ElementTree as ET
+
+          for path in glob.glob("xml_input/*.xml"):
+              tree = ET.parse(path)
+              root = tree.getroot()
+              placements = root.findall("Placement")
+              
+              kept_peds, kept_vehs, kept_props = [], [], []
+              for p in placements:
+                  t = p.findtext("Type", default="3")
+                  # Giu toi da 12 NPC tao khong khi (Type 1)
+                  if t == "1" and len(kept_peds) < 12:
+                      kept_peds.append(p)
+                  # Giu toi da 2 xe trung bay (Type 2)
+                  elif t == "2" and len(kept_vehs) < 2:
+                      kept_vehs.append(p)
+                  # Giu toi da 210 dao cu/noi that lon (Type 3)
+                  elif t == "3" and len(kept_props) < 210:
+                      kept_props.append(p)
+                  root.remove(p)
+
+              for p in (kept_props + kept_peds + kept_vehs):
+                  root.append(p)
+
+              out_path = os.path.join("xml_output", os.path.basename(path))
+              tree.write(out_path, encoding="ISO-8859-1", xml_declaration=True)
+              print(f"{os.path.basename(path)}: {len(placements)} -> {len(kept_props)+len(kept_peds)+len(kept_vehs)}")
+          EOF
+
+      - name: Upload Optimized XMLs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-optimized-xml
+          path: xml_output/
