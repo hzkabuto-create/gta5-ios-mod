@@ -1,0 +1,42 @@
+name: Decompile SPA II
+
+on:
+  push:
+    paths:
+      - 'input_mods/**'
+  workflow_dispatch:
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y unzip p7zip-full
+          dotnet tool install -g ilspycmd
+
+      - name: Extract and Decompile
+        run: |
+          mkdir -p extracted decompiled_source
+          find input_mods -type f \( -iname "*.zip" -o -iname "*.rar" -o -iname "*.7z" \) -exec 7z x {} -oextracted -y \;
+          find input_mods -type f \( -iname "*.dll" -o -iname "*.pdb" \) -exec cp {} extracted/ \;
+          find extracted -type f -name "SPAII.dll" | while read dll; do
+            ilspycmd "$dll" -p -o "decompiled_source/SPAII"
+          done
+          find extracted -type f -name "Metadata.dll" | while read dll; do
+            ilspycmd "$dll" -p -o "decompiled_source/Metadata"
+          done
+
+      - name: Upload Decompiled Source
+        uses: actions/upload-artifact@v4
+        with:
+          name: spaii-cs-source
+          path: decompiled_source/
