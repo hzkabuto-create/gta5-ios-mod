@@ -24,14 +24,13 @@
 // ============================================================================
 // CẤU HÌNH ĐIỀU KHIỂN CHUẨN CẢM ỨNG IPHONE (GTA V Control IDs)
 // ============================================================================
-#define INPUT_CONTEXT 51    // E / D-Pad Phải (Tương tác cửa nhà & Garage)
+#define INPUT_CONTEXT 51    // E / D-Pad Phải (Bấm 1 lần: tương tác | Bấm đúp: mở SPA II Hub)
 #define INPUT_UP      172   // D-Pad Lên
 #define INPUT_DOWN    173   // D-Pad Xuống
 #define INPUT_SELECT  176   // A / Xác nhận chọn
 #define INPUT_CANCEL  177   // B / Quay lại / Đóng menu
 
-// Bật = 1 để dùng icon nhà gốc (40) đổi màu cho chắc chắn không bị lỗi ô vuông X
-// trên các bản port iPhone thiếu sprite 350 (SafehouseForSale).
+// Bật = 1 để dùng icon nhà gốc (40) đổi màu, tránh lỗi ô vuông trên bản port iPhone
 #define USE_SAFE_BLIP_ICON 1
 
 // Tọa độ nội thất 10-Car Garage gốc của GTA V/Online (KHÔNG dùng apa_v_mp_h_01_a)
@@ -44,8 +43,28 @@ static const float kGarageExitWalkY = -978.0f;
 static const float kGarageExitWalkZ = -99.0f;
 static const float kGarageExitWalkH = 180.0f;
 
-static const int kMaxProperties = 6;
-static const int kMaxCarsPerGarage = 10;
+// Cột xanh Quản lý xe bên trong Garage (chuẩn SPA II)
+static const float kGarageMgmtX = 228.5f;
+static const float kGarageMgmtY = -984.5f;
+static const float kGarageMgmtZ = -99.0f;
+
+static const int kMaxProperties     = 6;
+static const int kMaxCarsPerGarage  = 10;
+static const int kMaxMechanicList   = 60;
+static const int kVisibleListRows   = 6;
+static const DWORD kDoubleTapMs     = 450;
+static const DWORD kMechanicCdMs    = 10000;
+
+static const char* kPresetPlates[] = {
+    "SPA2 IOS",
+    "VIP 001",
+    "LOS SAN",
+    "GTAV RP",
+    "CLEAN",
+    "FAST 99",
+    "NIGHT"
+};
+static const int kNumPresetPlates = (int)(sizeof(kPresetPlates) / sizeof(kPresetPlates[0]));
 
 // ============================================================================
 // CẤU TRÚC DỮ LIỆU
@@ -70,7 +89,7 @@ struct Property {
     const char* name;
     int   price;
     int   dailyRent;
-    Vec3f housePos;      // Cửa trước nhà / menu quản lý
+    Vec3f housePos;      // Cửa trước nhà / điểm đi bộ ra ngoài
     Vec3f garagePos;     // Điểm chạy xe vào Garage
     Vec3f exitDrivePos;  // Điểm xe xuất hiện khi lái ra đường
     float exitDriveHeading;
@@ -78,6 +97,36 @@ struct Property {
     bool  isRenting;     // true = Đang cho thuê, false = Đang ở
     Blip  blip;
     SavedCar cars[kMaxCarsPerGarage];
+};
+
+// Header lưu file nhị phân giữ nguyên tương thích v2
+struct SaveHeader {
+    char magic[4];   // "SPA2"
+    int  version;    // 2
+    int  propCount;  // 6
+};
+
+struct SavedPropertyData {
+    int      ownerChar;
+    bool     isRenting;
+    SavedCar cars[kMaxCarsPerGarage];
+};
+
+struct MechanicEntry {
+    int propIdx;
+    int slotIdx;
+};
+
+enum MenuMode {
+    MENU_NONE = 0,
+    MENU_DOOR,
+    MENU_HUB_MAIN,
+    MENU_HUB_PROPERTIES,
+    MENU_HUB_PROP_ACTIONS,
+    MENU_HUB_MECHANIC,
+    MENU_GARAGE_MANAGE,
+    MENU_GARAGE_SLOT_ACTION,
+    MENU_GARAGE_SWAP_TARGET
 };
 
 // 10 vị trí đỗ xe chuẩn trong nội thất Garage 10 xe
@@ -104,38 +153,24 @@ static Property g_Properties[kMaxProperties] = {
 };
 
 // Trạng thái runtime
-static int     g_SelectedPropIdx  = -1;
-static int     g_CurrentGarageIdx = -1;
-static int     g_LastRentDay      = -1;
-static int     g_PinnedInteriorId = 0;
-static bool    g_InGarage         = false;
-static bool    g_BuyMenuOpen      = false;
-static int     g_MenuCursor       = 0;
-static Vehicle g_SpawnedCars[kMaxCarsPerGarage] = {};
-
-// Header lưu file nhị phân có magic & version để tránh đọc dữ liệu rác
-struct SaveHeader {
-    char magic[4];   // "SPA2"
-    int  version;    // 2
-    int  propCount;  // 6
-};
-
-struct SavedPropertyData {
-    int      ownerChar;
-    bool     isRenting;
-    SavedCar cars[kMaxCarsPerGarage];
-};
+static MenuMode g_MenuMode          = MENU_NONE;
+static int      g_MenuCursor        = 0;
+static int      g_SelectedPropIdx   = -1;
+static int      g_SelectedSlotIdx   = 0;
+static int      g_CurrentGarageIdx  = -1;
+static int      g_LastRentDay       = -1;
+static int      g_PinnedInteriorId  = 0;
+static bool     g_InGarage          = false;
+static Vehicle  g_SpawnedCars[kMaxCarsPerGarage] = {};
+static Vehicle  g_LastDeliveredVeh  = 0;
+static DWORD    g_LastContextTapMs  = 0;
+static DWORD    g_MechanicReadyMs   = 0;
+static MechanicEntry g_MechanicList[kMaxMechanicList] = {};
+static int      g_MechanicCount     = 0;
 
 // ============================================================================
 // HÀM TIỆN ÍCH
 // ============================================================================
-static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) {
-    float dx = x1 - x2;
-    float dy = y1 - y2;
-    float dz = z1 - z2;
-    return dx * dx + dy * dy + dz * dz;
-}
-
 static float DistXYSq(float x1, float y1, float x2, float y2) {
     float dx = x1 - x2;
     float dy = y1 - y2;
@@ -177,15 +212,34 @@ static void DrawText2D(const char* text, float x, float y, float scale,
     UI::_DRAW_TEXT(x, y);
 }
 
-static void DrawSafeMarker(float x, float y, float z, int r, int g, int b, int a) {
+static void DrawSafeMarker(float x, float y, float z, int r, int g, int b, int a, float scaleXY = 1.60f, float scaleZ = 1.00f) {
     GRAPHICS::DRAW_MARKER(
         1, x, y, z - 0.65f,
         0.0f, 0.0f, 0.0f,
         0.0f, 0.0f, 0.0f,
-        1.60f, 1.60f, 1.00f,
+        scaleXY, scaleXY, scaleZ,
         r, g, b, a,
         FALSE, FALSE, 2, FALSE, NULL, NULL, FALSE
     );
+}
+
+static const char* GetVehicleDisplayNameSafe(Hash model) {
+    if (model == 0) return "Xe";
+    char* gxt = VEHICLE::GET_DISPLAY_NAME_FROM_VEHICLE_MODEL(model);
+    if (!gxt || gxt[0] == '\0') return "Xe";
+    char* label = UI::_GET_LABEL_TEXT(gxt);
+    if (label && label[0] != '\0' && std::strcmp(label, "NULL") != 0) {
+        return label;
+    }
+    return gxt;
+}
+
+static int CountOwnedCars(const Property& p) {
+    int n = 0;
+    for (int i = 0; i < kMaxCarsPerGarage; ++i) {
+        if (p.cars[i].used) ++n;
+    }
+    return n;
 }
 
 static int GetCurrentCharIndex() {
@@ -215,7 +269,6 @@ static void AddCharCash(int charIdx, int amount) {
     STATS::STAT_SET_INT(GetCashStatHash(charIdx), cash, TRUE);
 }
 
-// Kiểm tra an toàn trước khi cho phép mở menu / tương tác
 static bool CanInteract() {
     if (UI::IS_PAUSE_MENU_ACTIVE()) return false;
     if (CAM::IS_SCREEN_FADED_OUT()) return false;
@@ -288,7 +341,7 @@ static void LoadGarageData() {
 }
 
 // ============================================================================
-// BLIP BẢN ĐỒ (HỖ TRỢ CHỐNG LỖI Ô VUÔNG CAM/X TRÊN IPHONE)
+// BLIP BẢN ĐỒ
 // ============================================================================
 static void RefreshBlips() {
     int myChar = GetCurrentCharIndex();
@@ -303,7 +356,7 @@ static void RefreshBlips() {
         bool ownedByOther = (p.ownerChar != -1 && p.ownerChar != myChar);
 
 #if USE_SAFE_BLIP_ICON
-        UI::SET_BLIP_SPRITE(p.blip, 40); // Safehouse (luôn tồn tại trên mọi bản port)
+        UI::SET_BLIP_SPRITE(p.blip, 40);
 #else
         UI::SET_BLIP_SPRITE(p.blip, ownedByMe ? 40 : 350);
 #endif
@@ -311,7 +364,7 @@ static void RefreshBlips() {
         UI::SET_BLIP_AS_SHORT_RANGE(p.blip, TRUE);
 
         if (ownedByMe) {
-            UI::SET_BLIP_COLOUR(p.blip, p.isRenting ? 5 : 2); // Vàng: đang cho thuê, Xanh lá: đang ở
+            UI::SET_BLIP_COLOUR(p.blip, p.isRenting ? 5 : 2); // Vàng: cho thuê, Xanh lá: đang ở
         } else if (ownedByOther) {
             UI::SET_BLIP_COLOUR(p.blip, 1); // Đỏ: của nhân vật khác
         } else {
@@ -325,7 +378,7 @@ static void RefreshBlips() {
 }
 
 // ============================================================================
-// QUẢN LÝ XE & NỘI THẤT GARAGE 10 XE
+// QUẢN LÝ XE, GARAGE 10 XE & THỢ MÁY (MECHANIC)
 // ============================================================================
 static void ClearGarageCars() {
     for (int i = 0; i < kMaxCarsPerGarage; ++i) {
@@ -362,6 +415,18 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
     }
     STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(sc.model);
     return veh;
+}
+
+static void RespawnGarageSlot(int propIdx, int slotIdx) {
+    if (propIdx < 0 || propIdx >= kMaxProperties || slotIdx < 0 || slotIdx >= kMaxCarsPerGarage) return;
+    if (g_SpawnedCars[slotIdx] && ENTITY::DOES_ENTITY_EXIST(g_SpawnedCars[slotIdx])) {
+        VEHICLE::DELETE_VEHICLE(&g_SpawnedCars[slotIdx]);
+    }
+    g_SpawnedCars[slotIdx] = 0;
+    if (g_Properties[propIdx].cars[slotIdx].used) {
+        const SlotCoord& sc = g_GarageSlotCoords[slotIdx];
+        g_SpawnedCars[slotIdx] = SpawnSavedCar(g_Properties[propIdx].cars[slotIdx], sc.x, sc.y, sc.z, sc.heading);
+    }
 }
 
 static void EnsureGarageInteriorLoaded() {
@@ -419,7 +484,7 @@ static void EnterGarage(int propIdx, int parkVehicleSlot) {
 
     scriptWait(200);
     CAM::DO_SCREEN_FADE_IN(300);
-    ShowNotification("~b~Da vao Garage 10 xe!");
+    ShowNotification("~b~Da vao Garage 10 xe! Vao cot xanh de quan ly.");
 }
 
 static void ExitGarage(int driveOutSlot) {
@@ -448,12 +513,13 @@ static void ExitGarage(int driveOutSlot) {
         Vehicle outVeh = SpawnSavedCar(driveCar, p.exitDrivePos.x, p.exitDrivePos.y, p.exitDrivePos.z, p.exitDriveHeading);
         if (outVeh && ENTITY::DOES_ENTITY_EXIST(outVeh)) {
             PED::SET_PED_INTO_VEHICLE(ped, outVeh, -1);
+            g_LastDeliveredVeh = outVeh;
             ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(&outVeh);
         } else {
-            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.housePos.x, p.housePos.y, p.housePos.z + 0.2f, FALSE, FALSE, FALSE);
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.exitDrivePos.x, p.exitDrivePos.y, p.exitDrivePos.z + 0.5f, FALSE, FALSE, FALSE);
         }
     } else {
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.housePos.x, p.housePos.y, p.housePos.z + 0.2f, FALSE, FALSE, FALSE);
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.exitDrivePos.x, p.exitDrivePos.y, p.exitDrivePos.z + 0.5f, FALSE, FALSE, FALSE);
     }
 
     g_InGarage = false;
@@ -461,6 +527,25 @@ static void ExitGarage(int driveOutSlot) {
 
     scriptWait(200);
     CAM::DO_SCREEN_FADE_IN(300);
+}
+
+static void TeleportToPropertyDoor(int propIdx) {
+    if (propIdx < 0 || propIdx >= kMaxProperties) return;
+    if (g_InGarage) {
+        ClearGarageCars();
+        ReleaseGarageInterior();
+        g_InGarage = false;
+        g_CurrentGarageIdx = -1;
+    }
+    Property& p = g_Properties[propIdx];
+    Ped ped = PLAYER::PLAYER_PED_ID();
+
+    CAM::DO_SCREEN_FADE_OUT(200);
+    scriptWait(250);
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.exitDrivePos.x, p.exitDrivePos.y, p.exitDrivePos.z + 0.5f, FALSE, FALSE, FALSE);
+    scriptWait(150);
+    CAM::DO_SCREEN_FADE_IN(250);
+    ShowNotification(p.name);
 }
 
 static void ParkCurrentVehicleIntoGarage(int propIdx) {
@@ -493,6 +578,9 @@ static void ParkCurrentVehicleIntoGarage(int propIdx) {
         sc.plate[0] = '\0';
     }
 
+    if (veh == g_LastDeliveredVeh) {
+        g_LastDeliveredVeh = 0;
+    }
     AI::TASK_LEAVE_VEHICLE(ped, veh, 16);
     VEHICLE::DELETE_VEHICLE(&veh);
     SaveGarageData();
@@ -503,79 +591,477 @@ static void ParkCurrentVehicleIntoGarage(int propIdx) {
     EnterGarage(propIdx, freeSlot);
 }
 
-// ============================================================================
-// MENU QUẢN LÝ NHÀ & GARAGE (ĐẶT Ở VÙNG AN TOÀN TRÁNH ĐÈ JOYSTICK IPHONE)
-// ============================================================================
-static void RenderBuyManageMenu() {
-    if (!g_BuyMenuOpen || g_SelectedPropIdx < 0 || g_SelectedPropIdx >= kMaxProperties) return;
-    Property& p = g_Properties[g_SelectedPropIdx];
-    int myChar = GetCurrentCharIndex();
-    bool owned = (p.ownerChar == myChar);
-
-    const float bx = 0.50f;
-    const float by = 0.22f;
-    const float bw = 0.36f;
-    const float bh = owned ? 0.23f : 0.18f;
-
-    GRAPHICS::DRAW_RECT(bx, by + bh * 0.5f, bw, bh, 15, 18, 24, 215);
-    GRAPHICS::DRAW_RECT(bx, by + 0.022f, bw, 0.044f, 28, 120, 72, 235);
-    DrawText2D(p.name, bx, by + 0.008f, 0.40f, 255, 255, 255, 255, true);
-
-    char line[128];
-    if (!owned) {
-        std::snprintf(line, sizeof(line), "Mua Bat Dong San Nay ($%d)", p.price);
-        DrawText2D(line, bx, by + 0.065f, 0.35f,
-                   g_MenuCursor == 0 ? 120 : 230, g_MenuCursor == 0 ? 255 : 230, g_MenuCursor == 0 ? 140 : 230, 255, true);
-        DrawText2D("Dong Menu", bx, by + 0.115f, 0.35f,
-                   g_MenuCursor == 1 ? 255 : 220, g_MenuCursor == 1 ? 140 : 220, g_MenuCursor == 1 ? 140 : 220, 255, true);
-    } else {
-        std::snprintf(line, sizeof(line), "Che do: %s (+$%d/ngay)",
-                      p.isRenting ? "DANG CHO THUE" : "DANG O", p.dailyRent);
-        DrawText2D(line, bx, by + 0.052f, 0.31f, 255, 225, 110, 255, true);
-
-        DrawText2D("1. Vao Garage 10 Xe", bx, by + 0.095f, 0.34f,
-                   g_MenuCursor == 0 ? 120 : 230, g_MenuCursor == 0 ? 255 : 230, g_MenuCursor == 0 ? 140 : 230, 255, true);
-        DrawText2D("2. Chuyen Doi: De O / Cho Thue", bx, by + 0.135f, 0.34f,
-                   g_MenuCursor == 1 ? 120 : 230, g_MenuCursor == 1 ? 255 : 230, g_MenuCursor == 1 ? 140 : 230, 255, true);
-        DrawText2D("3. Dong Menu", bx, by + 0.175f, 0.34f,
-                   g_MenuCursor == 2 ? 255 : 220, g_MenuCursor == 2 ? 140 : 220, g_MenuCursor == 2 ? 140 : 220, 255, true);
-    }
-
-    int maxItems = owned ? 3 : 2;
-    if (ControlJustPressed(INPUT_UP)) {
-        g_MenuCursor = (g_MenuCursor - 1 + maxItems) % maxItems;
-    } else if (ControlJustPressed(INPUT_DOWN)) {
-        g_MenuCursor = (g_MenuCursor + 1) % maxItems;
-    } else if (ControlJustPressed(INPUT_CANCEL)) {
-        g_BuyMenuOpen = false;
-    } else if (ControlJustPressed(INPUT_SELECT)) {
-        if (!owned) {
-            if (g_MenuCursor == 0) {
-                if (GetCharCash(myChar) >= p.price) {
-                    AddCharCash(myChar, -p.price);
-                    p.ownerChar = myChar;
-                    p.isRenting = false;
-                    SaveGarageData();
-                    RefreshBlips();
-                    ShowNotification("~g~Da mua thanh cong nha & Garage 10 xe!");
-                } else {
-                    ShowNotification("~r~Ban khong du tien mua nha nay!");
-                }
-            }
-            g_BuyMenuOpen = false;
-        } else {
-            if (g_MenuCursor == 0) {
-                g_BuyMenuOpen = false;
-                EnterGarage(g_SelectedPropIdx, -1);
-            } else if (g_MenuCursor == 1) {
-                p.isRenting = !p.isRenting;
-                SaveGarageData();
-                RefreshBlips();
-                ShowNotification(p.isRenting ? "~y~Da chuyen sang CHO THUE." : "~b~Da chuyen sang DE O.");
-            } else {
-                g_BuyMenuOpen = false;
+static void RebuildMechanicList(int myChar) {
+    g_MechanicCount = 0;
+    for (int i = 0; i < kMaxProperties; ++i) {
+        if (g_Properties[i].ownerChar != myChar) continue;
+        for (int s = 0; s < kMaxCarsPerGarage; ++s) {
+            if (g_Properties[i].cars[s].used && g_MechanicCount < kMaxMechanicList) {
+                g_MechanicList[g_MechanicCount].propIdx = i;
+                g_MechanicList[g_MechanicCount].slotIdx = s;
+                ++g_MechanicCount;
             }
         }
+    }
+}
+
+static void DeliverCarByMechanic(int propIdx, int slotIdx) {
+    DWORD now = GAMEPLAY::GET_GAME_TIMER();
+    if (now < g_MechanicReadyMs) {
+        DWORD waitSec = (g_MechanicReadyMs - now + 999) / 1000;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "~y~Tho may dang ban, doi them %u giay.", (unsigned int)waitSec);
+        ShowNotification(buf);
+        return;
+    }
+
+    Property& p = g_Properties[propIdx];
+    if (!p.cars[slotIdx].used) return;
+
+    if (g_InGarage) {
+        ShowNotification("~y~Hay ra khoi Garage truoc khi goi tho may.");
+        return;
+    }
+
+    Ped ped = PLAYER::PLAYER_PED_ID();
+    Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+    Vector3 spawnPos = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, 0.0f, 6.0f, 0.5f);
+    float spawnHeading = ENTITY::GET_ENTITY_HEADING(ped);
+
+    Vector3 roadPos = {};
+    float roadH = spawnHeading;
+    if (PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(pos.x, pos.y, pos.z, &roadPos, &roadH, 1, 3.0f, 0)) {
+        spawnPos = roadPos;
+        spawnHeading = roadH;
+    }
+
+    SavedCar sc = p.cars[slotIdx];
+    Vehicle veh = SpawnSavedCar(sc, spawnPos.x, spawnPos.y, spawnPos.z + 0.3f, spawnHeading);
+    if (!veh || !ENTITY::DOES_ENTITY_EXIST(veh)) {
+        ShowNotification("~r~Khong the giao xe nay.");
+        return;
+    }
+
+    p.cars[slotIdx].used = false;
+    SaveGarageData();
+
+    g_LastDeliveredVeh = veh;
+    g_MechanicReadyMs = now + kMechanicCdMs;
+    ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(&veh);
+
+    char msg[128];
+    std::snprintf(msg, sizeof(msg), "~g~Tho may da giao %s ra duong gan ban!", GetVehicleDisplayNameSafe(sc.model));
+    ShowNotification(msg);
+}
+
+// ============================================================================
+// HỖ TRỢ VẼ MENU AN TOÀN TRÊN MÀN HÌNH IPHONE (VÙNG GIỮA-TRÊN, NÉ JOYSTICK)
+// ============================================================================
+static void DrawMenuPanel(const char* title, int rowCount, int rHead, int gHead, int bHead) {
+    const float bx = 0.50f;
+    const float by = 0.18f;
+    const float bw = 0.42f;
+    const float bh = 0.060f + rowCount * 0.038f + 0.024f;
+
+    GRAPHICS::DRAW_RECT(bx, by + bh * 0.5f, bw, bh, 14, 18, 24, 222);
+    GRAPHICS::DRAW_RECT(bx, by + 0.022f, bw, 0.044f, rHead, gHead, bHead, 240);
+    DrawText2D(title, bx, by + 0.008f, 0.38f, 255, 255, 255, 255, true);
+}
+
+static void DrawMenuRow(int visRow, const char* text, bool selected, int rSel = 120, int gSel = 255, int bSel = 150) {
+    const float bx = 0.50f;
+    const float ry = 0.242f + visRow * 0.038f;
+    if (selected) {
+        GRAPHICS::DRAW_RECT(bx, ry + 0.013f, 0.40f, 0.034f, 45, 65, 85, 190);
+    }
+    DrawText2D(text, bx, ry, 0.33f,
+               selected ? rSel : 230,
+               selected ? gSel : 230,
+               selected ? bSel : 230,
+               255, true);
+}
+
+static void HandleMenuListNav(int itemCount) {
+    if (itemCount <= 0) return;
+    if (ControlJustPressed(INPUT_UP)) {
+        g_MenuCursor = (g_MenuCursor - 1 + itemCount) % itemCount;
+    } else if (ControlJustPressed(INPUT_DOWN)) {
+        g_MenuCursor = (g_MenuCursor + 1) % itemCount;
+    }
+}
+
+static void CloseAllMenus() {
+    g_MenuMode = MENU_NONE;
+    g_MenuCursor = 0;
+}
+
+static void RenderActiveMenu() {
+    int myChar = GetCurrentCharIndex();
+
+    // 1. MENU CỬA NHÀ TRỰC TIẾP
+    if (g_MenuMode == MENU_DOOR) {
+        if (g_SelectedPropIdx < 0 || g_SelectedPropIdx >= kMaxProperties) { CloseAllMenus(); return; }
+        Property& p = g_Properties[g_SelectedPropIdx];
+        bool owned = (p.ownerChar == myChar);
+        int maxItems = owned ? 3 : 2;
+        DrawMenuPanel(p.name, maxItems + (owned ? 1 : 0), 28, 120, 72);
+
+        char line[128];
+        if (!owned) {
+            std::snprintf(line, sizeof(line), "Mua Bat Dong San Nay ($%d)", p.price);
+            DrawMenuRow(0, line, g_MenuCursor == 0);
+            DrawMenuRow(1, "Dong Menu", g_MenuCursor == 1, 255, 145, 145);
+        } else {
+            std::snprintf(line, sizeof(line), "Che do: %s (+$%d/ngay) | %d/10 xe",
+                          p.isRenting ? "CHO THUE" : "DANG O", p.dailyRent, CountOwnedCars(p));
+            DrawText2D(line, 0.50f, 0.236f, 0.29f, 255, 225, 110, 255, true);
+            DrawMenuRow(1, "1. Vao Garage 10 Xe", g_MenuCursor == 0);
+            DrawMenuRow(2, "2. Chuyen: De O / Cho Thue", g_MenuCursor == 1);
+            DrawMenuRow(3, "3. Dong Menu", g_MenuCursor == 2, 255, 145, 145);
+        }
+
+        HandleMenuListNav(maxItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { CloseAllMenus(); return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (!owned) {
+                if (g_MenuCursor == 0) {
+                    if (GetCharCash(myChar) >= p.price) {
+                        AddCharCash(myChar, -p.price);
+                        p.ownerChar = myChar;
+                        p.isRenting = false;
+                        SaveGarageData();
+                        RefreshBlips();
+                        ShowNotification("~g~Da mua thanh cong nha & Garage 10 xe!");
+                    } else {
+                        ShowNotification("~r~Ban khong du tien mua nha nay!");
+                    }
+                }
+                CloseAllMenus();
+            } else {
+                if (g_MenuCursor == 0) { CloseAllMenus(); EnterGarage(g_SelectedPropIdx, -1); }
+                else if (g_MenuCursor == 1) {
+                    p.isRenting = !p.isRenting;
+                    SaveGarageData();
+                    RefreshBlips();
+                    ShowNotification(p.isRenting ? "~y~Da chuyen sang CHO THUE." : "~b~Da chuyen sang DE O.");
+                } else CloseAllMenus();
+            }
+        }
+        return;
+    }
+
+    // 2. SPA II HUB CHÍNH (MỞ TỪ XA BẰNG BẤM ĐÚP D-PAD PHẢI)
+    if (g_MenuMode == MENU_HUB_MAIN) {
+        DrawMenuPanel("SPA II - Quan Ly Nha & Xe", 3, 28, 96, 155);
+        DrawMenuRow(0, "1. Danh Sach Nha & Garage (6)", g_MenuCursor == 0);
+        DrawMenuRow(1, "2. Tho May (Mechanic) - Goi Xe", g_MenuCursor == 1);
+        DrawMenuRow(2, "3. Dong Menu", g_MenuCursor == 2, 255, 145, 145);
+
+        HandleMenuListNav(3);
+        if (ControlJustPressed(INPUT_CANCEL)) { CloseAllMenus(); return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == 0) {
+                g_MenuMode = MENU_HUB_PROPERTIES;
+                g_MenuCursor = 0;
+            } else if (g_MenuCursor == 1) {
+                RebuildMechanicList(myChar);
+                if (g_MechanicCount == 0) {
+                    ShowNotification("~y~Ban chua co xe nao trong Garage.");
+                } else {
+                    g_MenuMode = MENU_HUB_MECHANIC;
+                    g_MenuCursor = 0;
+                }
+            } else {
+                CloseAllMenus();
+            }
+        }
+        return;
+    }
+
+    // 3. DANH SÁCH 6 BẤT ĐỘNG SẢN (MUA/QUẢN LÝ TỪ XA)
+    if (g_MenuMode == MENU_HUB_PROPERTIES) {
+        int totalItems = kMaxProperties + 1;
+        DrawMenuPanel("Dynasty 8 - Bat Dong San", totalItems, 28, 120, 72);
+        char line[128];
+        for (int i = 0; i < kMaxProperties; ++i) {
+            const Property& p = g_Properties[i];
+            const char* tag = "CHUA MUA";
+            if (p.ownerChar == myChar) tag = p.isRenting ? "CHO THUE" : "SO HUU";
+            else if (p.ownerChar != -1) tag = "NV KHAC";
+            std::snprintf(line, sizeof(line), "%s [%s]", p.name, tag);
+            DrawMenuRow(i, line, g_MenuCursor == i);
+        }
+        DrawMenuRow(kMaxProperties, "< Quay Lai", g_MenuCursor == kMaxProperties, 255, 190, 120);
+
+        HandleMenuListNav(totalItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { g_MenuMode = MENU_HUB_MAIN; g_MenuCursor = 0; return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == kMaxProperties) {
+                g_MenuMode = MENU_HUB_MAIN;
+                g_MenuCursor = 0;
+            } else {
+                g_SelectedPropIdx = g_MenuCursor;
+                g_MenuMode = MENU_HUB_PROP_ACTIONS;
+                g_MenuCursor = 0;
+            }
+        }
+        return;
+    }
+
+    // 4. HÀNH ĐỘNG TRÊN 1 BẤT ĐỘNG SẢN TỪ HUB
+    if (g_MenuMode == MENU_HUB_PROP_ACTIONS) {
+        if (g_SelectedPropIdx < 0 || g_SelectedPropIdx >= kMaxProperties) { g_MenuMode = MENU_HUB_PROPERTIES; return; }
+        Property& p = g_Properties[g_SelectedPropIdx];
+        bool owned = (p.ownerChar == myChar);
+        bool other = (p.ownerChar != -1 && p.ownerChar != myChar);
+        int maxItems = owned ? 5 : (other ? 2 : 3);
+        DrawMenuPanel(p.name, maxItems, 28, 120, 72);
+
+        char line[128];
+        if (!owned && !other) {
+            std::snprintf(line, sizeof(line), "Mua Ngay ($%d)", p.price);
+            DrawMenuRow(0, line, g_MenuCursor == 0);
+            DrawMenuRow(1, "Dich Chuyen Toi Cua", g_MenuCursor == 1);
+            DrawMenuRow(2, "< Quay Lai", g_MenuCursor == 2, 255, 190, 120);
+        } else if (other) {
+            DrawMenuRow(0, "Dich Chuyen Toi Cua", g_MenuCursor == 0);
+            DrawMenuRow(1, "< Quay Lai", g_MenuCursor == 1, 255, 190, 120);
+        } else {
+            std::snprintf(line, sizeof(line), "Chuyen Che Do (%s)", p.isRenting ? "CHO THUE" : "DANG O");
+            DrawMenuRow(0, "Vao Garage 10 Xe", g_MenuCursor == 0);
+            DrawMenuRow(1, line, g_MenuCursor == 1);
+            DrawMenuRow(2, "Dich Chuyen Toi Cua", g_MenuCursor == 2);
+            std::snprintf(line, sizeof(line), "Ban Nha (+$%d)", p.price / 2);
+            DrawMenuRow(3, line, g_MenuCursor == 3, 255, 160, 110);
+            DrawMenuRow(4, "< Quay Lai", g_MenuCursor == 4, 255, 190, 120);
+        }
+
+        HandleMenuListNav(maxItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { g_MenuMode = MENU_HUB_PROPERTIES; g_MenuCursor = g_SelectedPropIdx; return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (!owned && !other) {
+                if (g_MenuCursor == 0) {
+                    if (GetCharCash(myChar) >= p.price) {
+                        AddCharCash(myChar, -p.price);
+                        p.ownerChar = myChar;
+                        p.isRenting = false;
+                        SaveGarageData();
+                        RefreshBlips();
+                        ShowNotification("~g~Da mua thanh cong nha & Garage 10 xe!");
+                    } else ShowNotification("~r~Ban khong du tien mua nha nay!");
+                } else if (g_MenuCursor == 1) {
+                    CloseAllMenus();
+                    TeleportToPropertyDoor(g_SelectedPropIdx);
+                } else {
+                    g_MenuMode = MENU_HUB_PROPERTIES;
+                    g_MenuCursor = g_SelectedPropIdx;
+                }
+            } else if (other) {
+                if (g_MenuCursor == 0) { CloseAllMenus(); TeleportToPropertyDoor(g_SelectedPropIdx); }
+                else { g_MenuMode = MENU_HUB_PROPERTIES; g_MenuCursor = g_SelectedPropIdx; }
+            } else {
+                if (g_MenuCursor == 0) { CloseAllMenus(); EnterGarage(g_SelectedPropIdx, -1); }
+                else if (g_MenuCursor == 1) {
+                    p.isRenting = !p.isRenting;
+                    SaveGarageData();
+                    RefreshBlips();
+                    ShowNotification(p.isRenting ? "~y~Da chuyen sang CHO THUE." : "~b~Da chuyen sang DE O.");
+                } else if (g_MenuCursor == 2) {
+                    CloseAllMenus();
+                    TeleportToPropertyDoor(g_SelectedPropIdx);
+                } else if (g_MenuCursor == 3) {
+                    AddCharCash(myChar, p.price / 2);
+                    p.ownerChar = -1;
+                    p.isRenting = false;
+                    for (int s = 0; s < kMaxCarsPerGarage; ++s) p.cars[s].used = false;
+                    SaveGarageData();
+                    RefreshBlips();
+                    ShowNotification("~y~Da ban nha va nhan lai 50% tien.");
+                    g_MenuMode = MENU_HUB_PROPERTIES;
+                    g_MenuCursor = g_SelectedPropIdx;
+                } else {
+                    g_MenuMode = MENU_HUB_PROPERTIES;
+                    g_MenuCursor = g_SelectedPropIdx;
+                }
+            }
+        }
+        return;
+    }
+
+    // 5. THỢ MÁY (MECHANIC) - GIAO XE CÁ NHÂN
+    if (g_MenuMode == MENU_HUB_MECHANIC) {
+        int totalItems = g_MechanicCount + 1;
+        int start = 0;
+        if (g_MenuCursor >= kVisibleListRows) start = g_MenuCursor - kVisibleListRows + 1;
+        int showCount = (totalItems - start < kVisibleListRows) ? (totalItems - start) : kVisibleListRows;
+
+        DrawMenuPanel("Tho May (Mechanic) - Goi Xe", showCount, 175, 115, 22);
+        char line[128];
+        for (int r = 0; r < showCount; ++r) {
+            int idx = start + r;
+            if (idx == g_MechanicCount) {
+                DrawMenuRow(r, "< Quay Lai", g_MenuCursor == idx, 255, 190, 120);
+            } else {
+                const MechanicEntry& e = g_MechanicList[idx];
+                const SavedCar& sc = g_Properties[e.propIdx].cars[e.slotIdx];
+                std::snprintf(line, sizeof(line), "%s [%s] (O %d)", GetVehicleDisplayNameSafe(sc.model), sc.plate, e.slotIdx + 1);
+                DrawMenuRow(r, line, g_MenuCursor == idx, 255, 230, 110);
+            }
+        }
+
+        HandleMenuListNav(totalItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { g_MenuMode = MENU_HUB_MAIN; g_MenuCursor = 1; return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == g_MechanicCount) {
+                g_MenuMode = MENU_HUB_MAIN;
+                g_MenuCursor = 1;
+            } else {
+                MechanicEntry e = g_MechanicList[g_MenuCursor];
+                CloseAllMenus();
+                DeliverCarByMechanic(e.propIdx, e.slotIdx);
+            }
+        }
+        return;
+    }
+
+    // 6. CỘT XANH QUẢN LÝ TRONG GARAGE (DANH SÁCH 10 Ô)
+    if (g_MenuMode == MENU_GARAGE_MANAGE) {
+        if (!g_InGarage || g_CurrentGarageIdx < 0) { CloseAllMenus(); return; }
+        Property& p = g_Properties[g_CurrentGarageIdx];
+        int totalItems = kMaxCarsPerGarage + 1;
+        int start = 0;
+        if (g_MenuCursor >= kVisibleListRows) start = g_MenuCursor - kVisibleListRows + 1;
+        int showCount = (totalItems - start < kVisibleListRows) ? (totalItems - start) : kVisibleListRows;
+
+        DrawMenuPanel("Quan Ly Garage 10 Xe", showCount, 30, 95, 175);
+        char line[128];
+        for (int r = 0; r < showCount; ++r) {
+            int idx = start + r;
+            if (idx == kMaxCarsPerGarage) {
+                DrawMenuRow(r, "Dong Menu", g_MenuCursor == idx, 255, 145, 145);
+            } else if (p.cars[idx].used) {
+                std::snprintf(line, sizeof(line), "O %d: %s [%s]", idx + 1, GetVehicleDisplayNameSafe(p.cars[idx].model), p.cars[idx].plate);
+                DrawMenuRow(r, line, g_MenuCursor == idx, 120, 220, 255);
+            } else {
+                std::snprintf(line, sizeof(line), "O %d: (Trong)", idx + 1);
+                DrawMenuRow(r, line, g_MenuCursor == idx, 180, 180, 180);
+            }
+        }
+
+        HandleMenuListNav(totalItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { CloseAllMenus(); return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == kMaxCarsPerGarage) {
+                CloseAllMenus();
+            } else if (!p.cars[g_MenuCursor].used) {
+                ShowNotification("~y~O nay dang trong.");
+            } else {
+                g_SelectedSlotIdx = g_MenuCursor;
+                g_MenuMode = MENU_GARAGE_SLOT_ACTION;
+                g_MenuCursor = 0;
+            }
+        }
+        return;
+    }
+
+    // 7. THAO TÁC TRÊN 1 XE TRONG GARAGE
+    if (g_MenuMode == MENU_GARAGE_SLOT_ACTION) {
+        if (!g_InGarage || g_CurrentGarageIdx < 0) { CloseAllMenus(); return; }
+        Property& p = g_Properties[g_CurrentGarageIdx];
+        SavedCar& sc = p.cars[g_SelectedSlotIdx];
+        char title[96];
+        std::snprintf(title, sizeof(title), "O %d: %s", g_SelectedSlotIdx + 1, GetVehicleDisplayNameSafe(sc.model));
+
+        DrawMenuPanel(title, 4, 30, 95, 175);
+        DrawMenuRow(0, "1. Doi Vi Tri (Swap o khac)", g_MenuCursor == 0, 120, 220, 255);
+        char plateLine[96];
+        std::snprintf(plateLine, sizeof(plateLine), "2. Doi Bien So [%s]", sc.plate);
+        DrawMenuRow(1, plateLine, g_MenuCursor == 1, 255, 230, 120);
+        DrawMenuRow(2, "3. Xoa Xe Khoi Garage", g_MenuCursor == 2, 255, 120, 120);
+        DrawMenuRow(3, "< Quay Lai", g_MenuCursor == 3, 255, 190, 120);
+
+        HandleMenuListNav(4);
+        if (ControlJustPressed(INPUT_CANCEL)) { g_MenuMode = MENU_GARAGE_MANAGE; g_MenuCursor = g_SelectedSlotIdx; return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == 0) {
+                g_MenuMode = MENU_GARAGE_SWAP_TARGET;
+                g_MenuCursor = (g_SelectedSlotIdx + 1) % kMaxCarsPerGarage;
+            } else if (g_MenuCursor == 1) {
+                int nextIdx = 0;
+                for (int i = 0; i < kNumPresetPlates; ++i) {
+                    if (std::strcmp(sc.plate, kPresetPlates[i]) == 0) {
+                        nextIdx = (i + 1) % kNumPresetPlates;
+                        break;
+                    }
+                }
+                std::strncpy(sc.plate, kPresetPlates[nextIdx], sizeof(sc.plate) - 1);
+                sc.plate[sizeof(sc.plate) - 1] = '\0';
+                if (g_SpawnedCars[g_SelectedSlotIdx] && ENTITY::DOES_ENTITY_EXIST(g_SpawnedCars[g_SelectedSlotIdx])) {
+                    VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT(g_SpawnedCars[g_SelectedSlotIdx], sc.plate);
+                }
+                SaveGarageData();
+                ShowNotification("~g~Da doi bien so xe!");
+            } else if (g_MenuCursor == 2) {
+                sc.used = false;
+                RespawnGarageSlot(g_CurrentGarageIdx, g_SelectedSlotIdx);
+                SaveGarageData();
+                ShowNotification("~y~Da xoa xe khoi Garage.");
+                g_MenuMode = MENU_GARAGE_MANAGE;
+                g_MenuCursor = g_SelectedSlotIdx;
+            } else {
+                g_MenuMode = MENU_GARAGE_MANAGE;
+                g_MenuCursor = g_SelectedSlotIdx;
+            }
+        }
+        return;
+    }
+
+    // 8. CHỌN Ô ĐÍCH ĐỂ ĐỔI VỊ TRÍ XE
+    if (g_MenuMode == MENU_GARAGE_SWAP_TARGET) {
+        if (!g_InGarage || g_CurrentGarageIdx < 0) { CloseAllMenus(); return; }
+        Property& p = g_Properties[g_CurrentGarageIdx];
+        int totalItems = kMaxCarsPerGarage + 1;
+        int start = 0;
+        if (g_MenuCursor >= kVisibleListRows) start = g_MenuCursor - kVisibleListRows + 1;
+        int showCount = (totalItems - start < kVisibleListRows) ? (totalItems - start) : kVisibleListRows;
+
+        DrawMenuPanel("Chon O Muon Doi Cho", showCount, 30, 95, 175);
+        char line[128];
+        for (int r = 0; r < showCount; ++r) {
+            int idx = start + r;
+            if (idx == kMaxCarsPerGarage) {
+                DrawMenuRow(r, "< Huy", g_MenuCursor == idx, 255, 190, 120);
+            } else if (p.cars[idx].used) {
+                std::snprintf(line, sizeof(line), "O %d: %s", idx + 1, GetVehicleDisplayNameSafe(p.cars[idx].model));
+                DrawMenuRow(r, line, g_MenuCursor == idx, 120, 220, 255);
+            } else {
+                std::snprintf(line, sizeof(line), "O %d: (Trong)", idx + 1);
+                DrawMenuRow(r, line, g_MenuCursor == idx, 180, 180, 180);
+            }
+        }
+
+        HandleMenuListNav(totalItems);
+        if (ControlJustPressed(INPUT_CANCEL)) { g_MenuMode = MENU_GARAGE_SLOT_ACTION; g_MenuCursor = 0; return; }
+        if (ControlJustPressed(INPUT_SELECT)) {
+            if (g_MenuCursor == kMaxCarsPerGarage) {
+                g_MenuMode = MENU_GARAGE_SLOT_ACTION;
+                g_MenuCursor = 0;
+            } else {
+                int dst = g_MenuCursor;
+                if (dst != g_SelectedSlotIdx) {
+                    SavedCar tmp = p.cars[g_SelectedSlotIdx];
+                    p.cars[g_SelectedSlotIdx] = p.cars[dst];
+                    p.cars[dst] = tmp;
+                    RespawnGarageSlot(g_CurrentGarageIdx, g_SelectedSlotIdx);
+                    RespawnGarageSlot(g_CurrentGarageIdx, dst);
+                    SaveGarageData();
+                    ShowNotification("~g~Da doi vi tri xe trong Garage!");
+                }
+                g_MenuMode = MENU_GARAGE_MANAGE;
+                g_MenuCursor = dst;
+            }
+        }
+        return;
     }
 }
 
@@ -586,7 +1072,7 @@ void ScriptMain() {
     LoadGarageData();
     RefreshBlips();
     g_LastRentDay = TIME::GET_CLOCK_DAY_OF_MONTH();
-    ShowNotification("~g~Mod 1: Nha & Garage 10 Xe (SPA II) da san sang!");
+    ShowNotification("~g~SPA II Core v2 san sang! Bam dup [Dung / D-Pad Phai] mo Hub.");
 
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
@@ -598,8 +1084,9 @@ void ScriptMain() {
             continue;
         }
 
-        // Các tác vụ nền chỉ kiểm tra mỗi 1000ms để đỡ nóng máy (Serious thermal)
         DWORD now = GAMEPLAY::GET_GAME_TIMER();
+
+        // Tác vụ nền chạy 1000ms/lần để giảm nóng máy
         if (now - lastSlowTick >= 1000) {
             lastSlowTick = now;
 
@@ -627,9 +1114,22 @@ void ScriptMain() {
             }
         }
 
-        if (g_BuyMenuOpen) {
-            RenderBuyManageMenu();
+        // Nếu đang mở menu SPA II thì ưu tiên render & xử lý menu
+        if (g_MenuMode != MENU_NONE) {
+            RenderActiveMenu();
             continue;
+        }
+
+        // Bấm nhanh 2 lần [Dung / D-Pad Phải] để mở SPA II Hub từ bất cứ đâu
+        bool contextPressed = ControlJustPressed(INPUT_CONTEXT);
+        if (contextPressed) {
+            if (g_LastContextTapMs != 0 && (now - g_LastContextTapMs) <= kDoubleTapMs) {
+                g_LastContextTapMs = 0;
+                g_MenuMode = MENU_HUB_MAIN;
+                g_MenuCursor = 0;
+                continue;
+            }
+            g_LastContextTapMs = now;
         }
 
         Ped ped = PLAYER::PLAYER_PED_ID();
@@ -638,130 +1138,29 @@ void ScriptMain() {
 
         // Khi đang ở bên trong Garage 10 xe
         if (g_InGarage && g_CurrentGarageIdx >= 0) {
-            DrawSafeMarker(kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 70, 180, 255, 185);
+            // Cột thoát đi bộ
+            DrawSafeMarker(kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 100, 220, 255, 185);
             if (IsNear2D(pos.x, pos.y, pos.z, kGarageExitWalkX, kGarageExitWalkY, kGarageExitWalkZ, 2.8f, 3.5f)) {
-                DrawText2D("Bam [Dung / D-Pad Phai] de di bo ra ngoai", 0.50f, 0.08f, 0.36f, 255, 255, 255, 255, true);
+                DrawText2D("Bam [Dung / D-Pad Phai] de di bo ra ngoai", 0.50f, 0.08f, 0.38f, 255, 255, 255, 255, true);
                 ShowHelp("Bam ~INPUT_CONTEXT~ de di bo ra ngoai");
-                if (ControlJustPressed(INPUT_CONTEXT)) {
+                if (contextPressed) {
                     ExitGarage(-1);
+                    continue;
+                }
+            }
+
+            // Cột xanh Quản lý xe (SPA II)
+            DrawSafeMarker(kGarageMgmtX, kGarageMgmtY, kGarageMgmtZ, 30, 115, 255, 210, 1.35f, 1.00f);
+            if (IsNear2D(pos.x, pos.y, pos.z, kGarageMgmtX, kGarageMgmtY, kGarageMgmtZ, 2.4f, 3.5f)) {
+                DrawText2D("Bam [Dung / D-Pad Phai] de Quan Ly Xe (Doi o / Bien so / Xoa)", 0.50f, 0.08f, 0.38f, 120, 215, 255, 255, true);
+                ShowHelp("Bam ~INPUT_CONTEXT~ de mo Quan Ly Garage");
+                if (contextPressed) {
+                    g_MenuMode = MENU_GARAGE_MANAGE;
+                    g_MenuCursor = 0;
                     continue;
                 }
             }
 
             if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) {
                 Vehicle curVeh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
-                DrawText2D("Bam [Dung / D-Pad Phai] de lai xe ra duong", 0.50f, 0.08f, 0.36f, 255, 230, 120, 255, true);
-                ShowHelp("Bam ~INPUT_CONTEXT~ de lai xe ra duong");
-                if (ControlJustPressed(INPUT_CONTEXT)) {
-                    int slot = -1;
-                    for (int i = 0; i < kMaxCarsPerGarage; ++i) {
-                        if (g_SpawnedCars[i] == curVeh) {
-                            slot = i;
-                            break;
-                        }
-                    }
-                    ExitGarage(slot);
-                    continue;
-                }
-            }
-            continue;
-        }
-
-        // Ở ngoài thế giới: vẽ marker rõ ràng từ 35m và nới rộng vùng bấm (XY 4.0m, Z 4.5m)
-        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
-        for (int i = 0; i < kMaxProperties; ++i) {
-            Property& p = g_Properties[i];
-
-            float dHouseXYSq = DistXYSq(pos.x, pos.y, p.housePos.x, p.housePos.y);
-            if (dHouseXYSq < 1225.0f) { // < 35m
-                if (p.ownerChar == myChar) {
-                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 60, 220, 120, 185);
-                } else {
-                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 80, 165, 255, 185);
-                }
-
-                if (dHouseXYSq < 144.0f && !inVeh) { // < 12m: hiện khoảng cách để dễ đứng đúng chỗ
-                    float distM = std::sqrt(dHouseXYSq);
-                    bool inRange = IsNear2D(pos.x, pos.y, pos.z, p.housePos.x, p.housePos.y, p.housePos.z, 4.0f, 4.5f);
-                    char tip[128];
-                    if (inRange) {
-                        std::snprintf(tip, sizeof(tip), "%s - Bam [Dung / D-Pad Phai] de mua / quan ly", p.name);
-                        DrawText2D(tip, 0.50f, 0.08f, 0.36f, 120, 255, 160, 255, true);
-                        ShowHelp("Bam ~INPUT_CONTEXT~ de mua / quan ly Nha & Garage");
-                        if (ControlJustPressed(INPUT_CONTEXT)) {
-                            if (p.ownerChar != -1 && p.ownerChar != myChar) {
-                                ShowNotification("Nha nay da thuoc ve nhan vat khac.");
-                            } else {
-                                g_SelectedPropIdx = i;
-                                g_MenuCursor = 0;
-                                g_BuyMenuOpen = true;
-                            }
-                            break;
-                        }
-                    } else {
-                        std::snprintf(tip, sizeof(tip), "%s (cach %.1fm)", p.name, distM);
-                        DrawText2D(tip, 0.50f, 0.08f, 0.33f, 220, 235, 255, 235, true);
-                    }
-                }
-            }
-
-            // Cổng chạy xe vào Garage 10 chỗ
-            if (p.ownerChar == myChar && inVeh) {
-                float dGarXYSq = DistXYSq(pos.x, pos.y, p.garagePos.x, p.garagePos.y);
-                if (dGarXYSq < 1225.0f) { // < 35m
-                    DrawSafeMarker(p.garagePos.x, p.garagePos.y, p.garagePos.z, 255, 200, 50, 185);
-                    if (IsNear2D(pos.x, pos.y, pos.z, p.garagePos.x, p.garagePos.y, p.garagePos.z, 4.5f, 4.5f)) {
-                        DrawText2D("Bam [Dung / D-Pad Phai] de cat xe vao Garage 10 cho", 0.50f, 0.08f, 0.36f, 255, 225, 110, 255, true);
-                        ShowHelp("Bam ~INPUT_CONTEXT~ de cat xe vao Garage 10 cho");
-                        if (ControlJustPressed(INPUT_CONTEXT)) {
-                            ParkCurrentVehicleIntoGarage(i);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-static bool    g_ScriptRegistered = false;
-static HMODULE g_ModuleHandle     = 0;
-
-static void RegisterModScript(HMODULE hMod) {
-    if (g_ScriptRegistered) return;
-    g_ModuleHandle = (hMod != 0) ? hMod : (HMODULE)&g_ScriptRegistered;
-    scriptRegister(g_ModuleHandle, ScriptMain);
-    g_ScriptRegistered = true;
-}
-
-static void UnregisterModScript() {
-    if (!g_ScriptRegistered) return;
-    ClearGarageCars();
-    ReleaseGarageInterior();
-    scriptUnregister(g_ModuleHandle);
-    g_ScriptRegistered = false;
-}
-
-// Chạy tự động khi iOS / posthook nạp file .dylib bằng dlopen()
-__attribute__((constructor))
-static void OnDylibLoad() {
-    RegisterModScript(0);
-}
-
-__attribute__((destructor))
-static void OnDylibUnload() {
-    UnregisterModScript();
-}
-
-// Xuất đúng tên C (không bị name-mangling) để tương thích nếu loader gọi DllMain
-extern "C" __attribute__((visibility("default")))
-void DllMain(HMODULE hInstance, unsigned int reason, void* reserved) {
-    switch (reason) {
-        case DLL_PROCESS_ATTACH:
-            RegisterModScript(hInstance);
-            break;
-        case DLL_PROCESS_DETACH:
-            UnregisterModScript();
-            break;
-    }
-}
+                DrawText2D("Bam [Dung / D-Pad Phai] de lai xe ra duong", 0.50f, 0.08f
