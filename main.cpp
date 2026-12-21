@@ -968,6 +968,7 @@ void ScriptMain() {
     }
 }
 
+extern "C" __attribute__((visibility("default")))
 void DllMain(void* hInstance, unsigned int reason, void* reserved) {
     switch (reason) {
         case DLL_PROCESS_ATTACH:
