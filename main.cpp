@@ -1163,4 +1163,118 @@ void ScriptMain() {
 
             if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) {
                 Vehicle curVeh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
-                DrawText2D("Bam [Dung / D-Pad Phai] de lai xe ra duong", 0.50f, 0.08f
+                DrawText2D("Bam [Dung / D-Pad Phai] de lai xe ra duong", 0.50f, 0.08f, 0.38f, 255, 230, 120, 255, true);
+                ShowHelp("Bam ~INPUT_CONTEXT~ de lai xe ra duong");
+                if (contextPressed) {
+                    int slot = -1;
+                    for (int i = 0; i < kMaxCarsPerGarage; ++i) {
+                        if (g_SpawnedCars[i] == curVeh) {
+                            slot = i;
+                            break;
+                        }
+                    }
+                    ExitGarage(slot);
+                    continue;
+                }
+            }
+            continue;
+        }
+
+        // Ở ngoài thế giới: vẽ marker từ 35m và nới vùng bấm để mua được cả trước cửa khóa
+        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
+        for (int i = 0; i < kMaxProperties; ++i) {
+            Property& p = g_Properties[i];
+
+            float dHouseXYSq = DistXYSq(pos.x, pos.y, p.housePos.x, p.housePos.y);
+            if (dHouseXYSq < 1225.0f) { // < 35m
+                if (p.ownerChar == myChar) {
+                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 60, 220, 120, 185);
+                } else {
+                    DrawSafeMarker(p.housePos.x, p.housePos.y, p.housePos.z, 80, 165, 255, 185);
+                }
+
+                if (dHouseXYSq < 225.0f && !inVeh) { // < 15m
+                    float distM = std::sqrt(dHouseXYSq);
+                    bool inRange = IsNear2D(pos.x, pos.y, pos.z, p.housePos.x, p.housePos.y, p.housePos.z, 7.5f, 6.0f);
+                    char tip[128];
+                    if (inRange) {
+                        std::snprintf(tip, sizeof(tip), "%s - Bam [Dung / D-Pad Phai] de mua / quan ly", p.name);
+                        DrawText2D(tip, 0.50f, 0.08f, 0.40f, 120, 255, 160, 255, true);
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de mua / quan ly Nha & Garage");
+                        if (contextPressed) {
+                            if (p.ownerChar != -1 && p.ownerChar != myChar) {
+                                ShowNotification("Nha nay da thuoc ve nhan vat khac.");
+                            } else {
+                                g_SelectedPropIdx = i;
+                                g_MenuCursor = 0;
+                                g_MenuMode = MENU_DOOR;
+                            }
+                            break;
+                        }
+                    } else {
+                        std::snprintf(tip, sizeof(tip), "%s (cach %.1fm)", p.name, distM);
+                        DrawText2D(tip, 0.50f, 0.08f, 0.36f, 255, 235, 150, 255, true);
+                    }
+                }
+            }
+
+            // Cổng chạy xe vào Garage 10 chỗ
+            if (p.ownerChar == myChar && inVeh) {
+                float dGarXYSq = DistXYSq(pos.x, pos.y, p.garagePos.x, p.garagePos.y);
+                if (dGarXYSq < 1225.0f) { // < 35m
+                    DrawSafeMarker(p.garagePos.x, p.garagePos.y, p.garagePos.z, 255, 200, 50, 185);
+                    if (IsNear2D(pos.x, pos.y, pos.z, p.garagePos.x, p.garagePos.y, p.garagePos.z, 8.0f, 6.0f)) {
+                        DrawText2D("Bam [Dung / D-Pad Phai] de cat xe vao Garage 10 cho", 0.50f, 0.08f, 0.38f, 255, 225, 110, 255, true);
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de cat xe vao Garage 10 cho");
+                        if (contextPressed) {
+                            ParkCurrentVehicleIntoGarage(i);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+static bool    g_ScriptRegistered = false;
+static HMODULE g_ModuleHandle     = 0;
+
+static void RegisterModScript(HMODULE hMod) {
+    if (g_ScriptRegistered) return;
+    g_ModuleHandle = (hMod != 0) ? hMod : (HMODULE)&g_ScriptRegistered;
+    scriptRegister(g_ModuleHandle, ScriptMain);
+    g_ScriptRegistered = true;
+}
+
+static void UnregisterModScript() {
+    if (!g_ScriptRegistered) return;
+    ClearGarageCars();
+    ReleaseGarageInterior();
+    scriptUnregister(g_ModuleHandle);
+    g_ScriptRegistered = false;
+}
+
+// Chạy tự động khi iOS / posthook nạp file .dylib bằng dlopen()
+__attribute__((constructor))
+static void OnDylibLoad() {
+    RegisterModScript(0);
+}
+
+__attribute__((destructor))
+static void OnDylibUnload() {
+    UnregisterModScript();
+}
+
+// Xuất đúng tên C (không bị name-mangling) để tương thích nếu loader gọi DllMain
+extern "C" __attribute__((visibility("default")))
+void DllMain(HMODULE hInstance, unsigned int reason, void* reserved) {
+    switch (reason) {
+        case DLL_PROCESS_ATTACH:
+            RegisterModScript(hInstance);
+            break;
+        case DLL_PROCESS_DETACH:
+            UnregisterModScript();
+            break;
+    }
+}
