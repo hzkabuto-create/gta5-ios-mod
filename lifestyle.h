@@ -478,7 +478,7 @@ private:
         highFadeStarted_ = false;
         activeHighLevel_ = HighLevel::None;
 #if CHUONG2_ENABLE_PTFX
-        STREAMING::REMOVE_NAMED_PTFX_ASSET(const_cast<char*>("scr_mp_house"));
+        STREAMING::_REMOVE_NAMED_PTFX_ASSET(const_cast<char*>("scr_mp_house"));
 #endif
         if (ENTITY::DOES_ENTITY_EXIST(ped)) {
             AI::CLEAR_PED_TASKS(ped);
