@@ -11,6 +11,8 @@
 #include "save_system.h"
 #include "streamer.h"
 #include "ui_input.h"
+#include "apartments.h"
+#include "lifestyle.h"
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -226,6 +228,8 @@ static std::string ResolveChuong2SavePath() {
 
 static Chuong2::SaveSystem   g_Chuong2Save;
 static Chuong2::ZoneStreamer g_Chuong2Streamer;
+static Chuong2::ApartmentManager g_Chuong2Apts;
+static Chuong2::LifestyleSystem  g_Chuong2Lifestyle;
 // ============================================================================
 // HÀM TIỆN ÍCH (CHUẨN NATIVES.H IOS)
 // ============================================================================
@@ -847,6 +851,7 @@ void ScriptMain() {
 // [CHUONG 2 - PHASE 0] Nap file save thong nhat GTAV_Chuong2_Save.ini
     g_Chuong2Save = Chuong2::SaveSystem(ResolveChuong2SavePath());
     g_Chuong2Save.Load(Chuong2::State());
+    g_Chuong2Apts.RegisterZones(g_Chuong2Streamer);
     Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(GetCurrentCharIndex());
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
@@ -862,6 +867,21 @@ void ScriptMain() {
         DWORD now = GAMEPLAY::GET_GAME_TIMER();
         // [CHUONG 2 - PHASE 0] Tick streaming thua (300ms) & dong bo trang thai chung
         g_Chuong2Streamer.Tick(Chuong2::State());
+        // [CHUONG 2 - PHASE 1] Diem tuong tac & menu Sinh hoat
+        const int activeApt = g_Chuong2Apts.FindActiveApartmentIndex();
+        if (activeApt >= 0 && g_MenuMode == MENU_NONE && !g_Chuong2Lifestyle.IsMenuOpen()) {
+            const auto* apt = g_Chuong2Apts.Get(activeApt);
+            if (apt) {
+                Chuong2::UiInput::DrawMarkerDot(apt->chillSpot.x, apt->chillSpot.y, apt->chillSpot.z, 80, 180, 255, 140);
+                if (Chuong2::UiInput::IsPlayerNear(apt->chillSpot.x, apt->chillSpot.y, apt->chillSpot.z, 2.2f)) {
+                    ShowHelp("~INPUT_CONTEXT~ Mo menu Sinh hoat (ngoi / ca phe / whisky / can sa)");
+                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                        g_Chuong2Lifestyle.ToggleMenu(Chuong2::State());
+                    }
+                }
+            }
+        }
+        g_Chuong2Lifestyle.Tick(Chuong2::State(), g_Chuong2Save);
         Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE);
         Chuong2::State().inputLocked = (g_MenuMode != MENU_NONE);
         if (now - lastSlowTick >= 1000) {
@@ -1001,6 +1021,7 @@ void DllMain(void* hInstance, unsigned int reason, void* reserved) {
             break;
         case DLL_PROCESS_DETACH:
             g_Chuong2Streamer.Shutdown(Chuong2::State());
+            g_Chuong2Lifestyle.Shutdown(Chuong2::State());
             ClearGarageCars();
             ReleaseActiveInterior();
             scriptUnregister(hInstance);
