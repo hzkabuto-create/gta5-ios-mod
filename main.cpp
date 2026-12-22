@@ -7,7 +7,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
-
+#include "core_state.h"
+#include "save_system.h"
+#include "streamer.h"
+#include "ui_input.h"
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -208,7 +211,21 @@ static int      g_ActiveIplIdx      = -1;
 static int      g_OutfitIdx         = 0;
 static bool     g_BannerRequested   = false;
 static Vehicle  g_SpawnedCars[kMaxCarsPerGarage] = {};
+// ============================================================================
+// [CHUONG 2 - PHASE 0] BO KHUNG LOI (CORE STATE / SAVE / STREAMER)
+// ============================================================================
+static std::string ResolveChuong2SavePath() {
+    const char* home = std::getenv("HOME");
+    if (home && home[0] != '\0') {
+        char p[512];
+        std::snprintf(p, sizeof(p), "%s/Documents/%s", home, Chuong2::kSaveFileName);
+        return std::string(p);
+    }
+    return std::string(Chuong2::kSaveFileName);
+}
 
+static Chuong2::SaveSystem   g_Chuong2Save;
+static Chuong2::ZoneStreamer g_Chuong2Streamer;
 // ============================================================================
 // HÀM TIỆN ÍCH (CHUẨN NATIVES.H IOS)
 // ============================================================================
@@ -827,7 +844,10 @@ void ScriptMain() {
     LoadData();
     RefreshBlips();
     ShowNotification("~g~SPA II iOS (Dynasty 8) da san sang!");
-
+// [CHUONG 2 - PHASE 0] Nap file save thong nhat GTAV_Chuong2_Save.ini
+    g_Chuong2Save = Chuong2::SaveSystem(ResolveChuong2SavePath());
+    g_Chuong2Save.Load(Chuong2::State());
+    Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(GetCurrentCharIndex());
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
 
@@ -840,11 +860,16 @@ void ScriptMain() {
         }
 
         DWORD now = GAMEPLAY::GET_GAME_TIMER();
+        // [CHUONG 2 - PHASE 0] Tick streaming thua (300ms) & dong bo trang thai chung
+        g_Chuong2Streamer.Tick(Chuong2::State());
+        Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE);
+        Chuong2::State().inputLocked = (g_MenuMode != MENU_NONE);
         if (now - lastSlowTick >= 1000) {
             lastSlowTick = now;
             int curChar = GetCurrentCharIndex();
             if (curChar != lastChar) {
                 lastChar = curChar;
+                Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(curChar);
                 RefreshBlips();
             }
         }
@@ -975,6 +1000,7 @@ void DllMain(void* hInstance, unsigned int reason, void* reserved) {
             scriptRegister(hInstance, ScriptMain);
             break;
         case DLL_PROCESS_DETACH:
+            g_Chuong2Streamer.Shutdown(Chuong2::State());
             ClearGarageCars();
             ReleaseActiveInterior();
             scriptUnregister(hInstance);
