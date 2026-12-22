@@ -882,7 +882,7 @@ void ScriptMain() {
             }
         }
         g_Chuong2Lifestyle.Tick(Chuong2::State(), g_Chuong2Save);
-        Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE);
+        Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE) || g_Chuong2Lifestyle.IsMenuOpen();
         Chuong2::State().inputLocked = (g_MenuMode != MENU_NONE);
         if (now - lastSlowTick >= 1000) {
             lastSlowTick = now;
