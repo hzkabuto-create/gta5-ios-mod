@@ -11,6 +11,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
 
 // Bat = 1 de dung khoi PTFX goc (scr_mp_house).
 // Neu inc/natives.h ban cua ban bao thieu _SET_PTFX_ASSET_NEXT_CALL, doi thanh 0 la build qua ngay.
