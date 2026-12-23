@@ -22,13 +22,12 @@
 namespace Chuong2 {
 
 // ============================================================================
-// CHUONG 2 - PHASE 1.3: 5 CAN HO MOI (TEN LAY CAM HUNG LOS ANGELES)
+// CHUONG 2 - PHASE 1.2: 5 CAN HO MOI (THAY THE HOAN TOAN NHA CU, GIU SPA II)
 // - 45 FPS | RAM <= 4.0 GB | 24 diem ngoi rieng biet (0 prop them, minDist)
 // - Tach ro 2 nhom:
-//   (A) Thang may dich chuyen: #1 Arcadius Crown Penthouse, #5 Santa Monica Bay Studio
-//   (B) Cong/cua tu dong (khoa vat ly + chan xe/nguoi khi chua mua):
-//       #2 7709 Pacific Palisades Estate, #3 Abbot Kinney Beachfront Loft,
-//       #4 6086 Mulholland Crest Villa
+//   (A) Thang may dich chuyen: #1 dp_remake, #5 Del Perro Studio
+//   (B) Cong/cua tu dong (khoa khi chua mua, mo tu nhien khi da mua):
+//       #2 Malibu Mansion 7709, #3 Venice Beach House, #4 Biet thu 6086
 // ============================================================================
 
 constexpr int kNumApartments = 5;
@@ -75,37 +74,32 @@ struct SeatSpot {
 struct ApartmentDef {
     int         bitIndex;       // 0..4 trong ownedApartmentsMask
     int         spaId;          // ID noi bo
-    const char* name;           // Ten bat dong san (cam hung Los Angeles)
-    const char* location;       // Khu vuc / dia chi hien trong hop dong Dynasty 8
+    const char* name;
     const char* zoneId;
     int         price;
     int         garageCapacity; // 0 = khong garage rieng, 6 / 10 xe
     bool        useElevator;    // true = dich chuyen thang may; false = cong mo + khoa truoc khi mua
-    bool        hasGateLock;    // true = khoa vat ly cong/cua & chan xe/nguoi khi chua mua
+    bool        hasGateLock;    // true = khoa cong/cua khi chua mua
     bool        hasBed;
-    bool        supportsIpl;    // Giu 8 phong cach IPL cho can ho tuong thich
+    bool        supportsIpl;    // Giữ 8 phong cách IPL cho căn hộ tương thích
     int         defaultIplStyle;
     AptCoord    doorOut;        // Diem mua nha / cua vao ngoai duong
     float       doorOutHeading;
     AptCoord    gatePos;        // Toa do cong/cua khoa (neu hasGateLock)
-    AptCoord    interiorPos;    // Diem spawn / thang may / tam san ben trong
+    AptCoord    interiorPos;    // Diem spawn / thang may ben trong
     AptCoord    wardrobePos;    // Tu do goc theo nhan vat
     AptCoord    bedPos;         // Giuong ngu (neu hasBed)
     AptCoord    garInPos;       // Diem cat xe vao garage
     AptCoord    garOutPos;      // Diem lai xe ra duong
     float       garOutHeading;
-    float       lockZoneRadius; // Ban kinh quet khoa cong/cua vat ly
-    float       blockRadius;    // Ban kinh chan nguoi & xe chua so huu vao san
+    float       lockZoneRadius; // Ban kinh bao ve cong khi chua mua
 };
 
-// 5 CAN HO CHINH THUC
+// 5 CAN HO CHINH THUC (thu tu dung theo dot gui anh cua ban)
 static const ApartmentDef kApartments[kNumApartments] = {
-    // #1: The Arcadius Crown Penthouse (dp_remake) - $2,850,000 - Thang may
+    // #1: Designer Penthouse Remake (dp_remake) - $2,850,000 - Thang may
     {
-        0, 101,
-        "The Arcadius Crown Penthouse",
-        "Financial District, Downtown Los Angeles (sat Arcadius Center)",
-        "apt_dp_remake", 2850000,
+        0, 101, "Designer Penthouse Remake", "apt_dp_remake", 2850000,
         0, true, false, false, true, 0,
         { -266.1848f, -739.8849f,  34.4194f }, 160.0f, // Cua den tang tret
         { -266.1848f, -739.8849f,  34.4194f },
@@ -114,62 +108,50 @@ static const ApartmentDef kApartments[kNumApartments] = {
         {    0.0f,       0.0f,      0.0f    },         // Khong danh dau giuong rieng
         { -266.1848f, -739.8849f,  34.4194f },
         { -266.1848f, -739.8849f,  34.4194f }, 160.0f,
-        0.0f, 0.0f
+        0.0f
     },
-    // #2: 7709 Pacific Palisades Estate (malibu_mansion) - $2,250,000 - Khoa cong keo + Garage 6 xe
+    // #2: Malibu Mansion 7709 - $2,250,000 - Khoa cong keo + Garage 6 xe
     {
-        1, 102,
-        "7709 Pacific Palisades Estate",
-        "Malibu Coast, Great Ocean Highway (so nha 7709)",
-        "apt_malibu_7709", 2250000,
+        1, 102, "Malibu Mansion 7709", "apt_malibu_7709", 2250000,
         6, false, true, true, false, 0,
         { -3127.245f,  806.4824f,  17.5538f }, 215.0f, // Bang so nha 7709
         { -3133.521f,  796.6260f,  17.5674f },         // Cong keo sat
-        { -3216.340f,  781.8493f,   8.2706f },         // Phong khach (tam san chan)
+        { -3216.340f,  781.8493f,   8.2706f },         // Phong khach (tham chieu)
         { -3218.842f,  784.6122f,  14.1011f },         // Tu do
         { -3215.711f,  781.4306f,  14.3517f },         // Giuong ngu
         { -3193.231f,  823.6840f,   8.9271f },         // Garage 6 xe
         { -3193.231f,  823.6840f,   8.9271f }, 30.0f,
-        5.5f, 38.0f
+        4.0f
     },
-    // #3: Abbot Kinney Beachfront Loft (vbh) - $650,000 - Khoa cong bien + Garage 6 xe
+    // #3: Venice Beach House (vbh) - $650,000 - Khoa cong bien + Garage 6 xe
     {
-        2, 103,
-        "Abbot Kinney Beachfront Loft",
-        "Venice Beach Boardwalk, Vespucci Coast",
-        "apt_vbh", 650000,
+        2, 103, "Venice Beach House", "apt_vbh", 650000,
         6, false, true, true, false, 0,
         { -1993.567f, -518.5200f,  12.0466f }, 240.0f, // Cong sat nho bai bien
         { -1993.567f, -518.5200f,  12.0466f },         // Cong khoa
-        { -1989.407f, -505.5964f,  16.5154f },         // Phong khach (tam san chan)
+        { -1989.407f, -505.5964f,  16.5154f },         // Phong khach (tham chieu)
         { -1980.126f, -501.0744f,  20.7328f },         // Tu do
         { -1983.813f, -497.9719f,  20.7328f },         // Giuong ngu
         { -1980.044f, -494.5727f,  12.1780f },         // Garage
         { -1980.044f, -494.5727f,  12.1780f }, 60.0f,
-        4.5f, 16.0f
+        3.5f
     },
-    // #4: 6086 Mulholland Crest Villa (Vinewood Hills) - $1,850,000 - Khoa cong + Garage 3 cua (6 xe)
+    // #4: Biet thu doi 6086 (Vinewood Hills) - $1,850,000 - Khoa cong + Garage 3 cua (6 xe)
     {
-        3, 104,
-        "6086 Mulholland Crest Villa",
-        "Beverly Crest, Vinewood Hills (so nha 6086)",
-        "apt_villa_6086", 1850000,
+        3, 104, "Vinewood Hills 6086", "apt_villa_6086", 1850000,
         6, false, true, true, false, 0,
         { -694.1449f,  988.0138f, 238.1902f }, 195.0f, // Cong so 6086
         { -694.1449f,  988.0138f, 238.1902f },         // Cong khoa
-        { -666.6894f,  952.8403f, 244.4442f },         // Hien go cua chinh (tam san chan)
+        { -666.6894f,  952.8403f, 244.4442f },         // Hien go cua chinh
         { -637.2172f,  944.0973f, 243.9729f },         // Tu do
         { -643.6014f,  944.8394f, 243.9731f },         // Giuong ngu
         { -687.4978f,  963.0638f, 238.7396f },         // Garage 3 cua (dong)
         { -689.1623f,  959.8417f, 238.7396f }, 195.0f, // Garage 3 cua (mo)
-        5.5f, 28.0f
+        4.0f
     },
-    // #5: Santa Monica Bay Studio (Del Perro Studio) - $220,000 - Thang may
+    // #5: Del Perro Studio - $220,000 - Thang may (nhe & muot nhat)
     {
-        4, 105,
-        "Santa Monica Bay Studio",
-        "Del Perro Heights, Westside Los Angeles",
-        "apt_delperro_studio", 220000,
+        4, 105, "Del Perro Studio", "apt_delperro_studio", 220000,
         0, true, false, true, false, 0,
         { -1441.787f, -546.1556f,  34.7418f }, 125.0f, // Cua kinh tang tret
         { -1441.787f, -546.1556f,  34.7418f },
@@ -178,7 +160,7 @@ static const ApartmentDef kApartments[kNumApartments] = {
         { -1459.147f, -559.2438f,  79.3948f },         // Giuong ngu
         { -1441.787f, -546.1556f,  34.7418f },
         { -1441.787f, -546.1556f,  34.7418f }, 125.0f,
-        0.0f, 0.0f
+        0.0f
     }
 };
 
@@ -188,7 +170,7 @@ static const ApartmentDef kApartments[kNumApartments] = {
 constexpr int kNumSeatSpots = 24;
 
 static const SeatSpot kSeatSpots[kNumSeatSpots] = {
-    // --- #1: The Arcadius Crown Penthouse - 6 diem ---
+    // --- #1: Designer Penthouse Remake (dp_remake) - 6 diem ---
     { 0, "Sofa trang ban cong",    SeatType::Bench,        -291.2303f, -740.2601f, 125.9108f, -0.44f, 160.0f, 1.6f },
     { 0, "Ghe bar ban cong",       SeatType::Bar,          -299.1250f, -736.9675f, 125.4736f,  0.00f, 155.0f, 1.6f },
     { 0, "Ghe dao bep",            SeatType::Bar,          -294.2156f, -719.8530f, 125.2341f,  0.00f,  70.0f, 1.6f },
@@ -196,7 +178,7 @@ static const SeatSpot kSeatSpots[kNumSeatSpots] = {
     { 0, "Ghe tam nang du xanh",   SeatType::SunbatheBack, -296.6011f, -731.0298f, 130.4452f,  0.00f,  70.0f, 1.7f },
     { 0, "Ghe trung lo suoi",      SeatType::Armchair,     -283.7797f, -727.7604f, 125.4896f,  0.00f,  70.0f, 1.6f },
 
-    // --- #2: 7709 Pacific Palisades Estate - 8 diem ---
+    // --- #2: Malibu Mansion 7709 - 8 diem ---
     { 1, "Quay bar tang tren",     SeatType::Bar,          -3231.777f,  825.9111f,  14.7151f,  0.00f,  60.0f, 1.6f },
     { 1, "Sofa phong khach piano", SeatType::Bench,        -3216.340f,  781.8493f,   8.2706f,  0.00f, 150.0f, 1.6f },
     { 1, "Ghe trung den view ho",  SeatType::Armchair,     -3221.975f,  795.1561f,   8.9339f,  0.00f,  70.0f, 1.6f },
@@ -206,19 +188,19 @@ static const SeatSpot kSeatSpots[kNumSeatSpots] = {
     { 1, "Ban an tron du den",     SeatType::ChairDrink,   -3235.588f,  775.6966f,   8.9271f,  0.00f, 120.0f, 1.6f },
     { 1, "Bang ghe go ngam bien",  SeatType::Bench,        -3258.673f,  803.7884f,   8.9269f,  0.00f,  70.0f, 1.6f },
 
-    // --- #3: Abbot Kinney Beachfront Loft - 4 diem ---
+    // --- #3: Venice Beach House (vbh) - 4 diem (da gop trung IMG_3967) ---
     { 2, "Sofa trang phong khach", SeatType::Bench,        -1989.407f, -505.5964f,  16.5154f,  0.00f, 150.0f, 1.6f },
     { 2, "Daybed lo lua thuong",   SeatType::Bench,        -1989.841f, -503.9948f,  25.7438f,  0.00f,  60.0f, 1.6f },
     { 2, "Sofa goc U san thuong",  SeatType::Bench,        -1985.010f, -508.1793f,  25.7438f,  0.00f, 145.0f, 1.6f },
     { 2, "Quay bar san thuong",    SeatType::Bar,          -1989.840f, -511.2854f,  25.9087f,  0.00f, 160.0f, 1.6f },
 
-    // --- #4: 6086 Mulholland Crest Villa - 4 diem ---
+    // --- #4: Vinewood Hills 6086 - 4 diem ---
     { 3, "Ban an dai trong bep",   SeatType::ChairDrink,   -654.6570f,  945.7774f, 243.9729f,  0.00f, 190.0f, 1.6f },
     { 3, "Sofa phong khach kinh",  SeatType::Bench,        -647.8694f,  945.5678f, 243.9729f,  0.00f, 190.0f, 1.6f },
     { 3, "Sofa da ban cong go",    SeatType::Bench,        -615.0125f,  930.8326f, 240.7461f,  0.00f, 195.0f, 1.6f },
     { 3, "Ghe tam nang bai co",    SeatType::SunbatheBack, -633.5594f,  931.8309f, 240.7647f,  0.00f, 100.0f, 1.7f },
 
-    // --- #5: Santa Monica Bay Studio - 2 diem (ban kinh 1.2m vi cach nhau 1.95m) ---
+    // --- #5: Del Perro Studio - 2 diem (ban kinh 1.2m vi cach nhau 1.95m) ---
     { 4, "Sofa xam phong khach",   SeatType::Bench,        -1454.302f, -569.6377f,  79.4000f,  0.00f,  35.0f, 1.2f },
     { 4, "Ghe banh truoc TV",      SeatType::Armchair,     -1455.300f, -567.9611f,  79.3939f,  0.00f, 215.0f, 1.2f }
 };
