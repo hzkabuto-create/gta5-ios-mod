@@ -28,9 +28,11 @@
 namespace Chuong2 {
 
 // ============================================================================
-// CHUONG 2 - PHASE 1: HE THONG SINH HOAT (NGOI / CA PHE / WHISKY / CAN SA)
-// - Toi da 1 prop cam tay tren nguoi choi -> bao ve handle pool & 45 FPS.
-// - Luon don sach entity, PTFX va screen filter khi ket thuc / thoat game.
+// CHUONG 2 - PHASE 1.3: HE THONG SINH HOAT (NGOI + UONG + HUT CO KHOI LAP)
+// - SUA LOI: Khong tu dung day & khong tat chill cam khi chon do uong / hut thuoc.
+// - Khi dang ngoi: dung upper-body anim (flag 49/50) de tay cam ly / dieu thuoc.
+// - Khoi PTFX (scr_mp_house) tu dong nha lap moi 4.5 giay trong suot phien hut.
+// - Luon don sach entity, PTFX, filter va scripted camera khi dung day / thoat.
 // ============================================================================
 
 enum class SitPose : int {
@@ -88,9 +90,11 @@ constexpr int kCtrlDown    = 173;  // Xuong
 constexpr int kCtrlSelect  = 176;  // A / Xac nhan
 constexpr int kCtrlCancel  = 177;  // B / Huy / Dong
 
-constexpr int kRightHandBone = 28422; // PH_R_Hand
-constexpr DWORD kHighDurationMs = 60000; // 60 giay chuan RP
-constexpr DWORD kHighFadeMs     = 55000; // bat dau ha hieu ung o giay 55
+constexpr int   kRightHandBone     = 28422; // PH_R_Hand
+constexpr DWORD kCigDurationMs     = 30000; // 30 giay hut thuoc la thuong
+constexpr DWORD kHighDurationMs    = 60000; // 60 giay hut can sa chuan RP
+constexpr DWORD kHighFadeMs        = 55000; // bat dau ha hieu ung o giay 55
+constexpr DWORD kSmokePuffInterval = 4500;  // moi 4.5s nha khoi 1 lan
 
 class LifestyleSystem {
 public:
@@ -114,29 +118,42 @@ public:
     }
 
     bool IsMenuOpen() const { return menuOpen_; }
-    bool IsBusy() const { return isSitting_ || activeDrink_ != DrinkKind::None || isHighActive_; }
+    bool IsSitting() const { return isSitting_; }
+    bool IsBusy() const { return isSitting_ || activeDrink_ != DrinkKind::None || isSmoking_; }
 
     // Goi moi frame trong ScriptMain()
     void Tick(GameState& state, SaveSystem& save) {
         const Ped ped = PLAYER::PLAYER_PED_ID();
         if (!ENTITY::DOES_ENTITY_EXIST(ped)) return;
 
+        const DWORD now = GAMEPLAY::GET_GAME_TIMER();
+
         // 1. Tu dong thoat tu the ngoi khi nguoi choi bam Nhay / Chay
         if (isSitting_ && !menuOpen_) {
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlJump) ||
                 CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlSprint)) {
+                EndSmokeAndHigh(ped, state, save, false);
+                ClearHandProp(ped);
                 StandUp(ped);
             }
         }
 
-        // 2. Cap nhat dem gio hieu ung hut thuoc / can sa (60s)
-        if (isHighActive_) {
-            const DWORD elapsed = GAMEPLAY::GET_GAME_TIMER() - highStartMs_;
-            if (!highFadeStarted_ && elapsed >= kHighFadeMs) {
-                highFadeStarted_ = true;
-                StopHighScreenEffect(activeHighLevel_, true);
+        // 2. Cap nhat khoi thuoc dinh ky & dem gio hieu ung hut (thuoc la 30s / can sa 60s)
+        if (isSmoking_) {
+            const DWORD elapsed = now - smokeStartMs_;
+            if (now - lastPuffMs_ >= kSmokePuffInterval) {
+                lastPuffMs_ = now;
+                SpawnSmokePtfx(ped);
             }
-            if (elapsed >= kHighDurationMs) {
+            if (isHighActive_) {
+                if (!highFadeStarted_ && elapsed >= kHighFadeMs) {
+                    highFadeStarted_ = true;
+                    StopHighScreenEffect(activeHighLevel_, true);
+                }
+                if (elapsed >= kHighDurationMs) {
+                    EndSmokeAndHigh(ped, state, save, true);
+                }
+            } else if (elapsed >= kCigDurationMs) {
                 EndSmokeAndHigh(ped, state, save, true);
             }
         }
@@ -146,27 +163,37 @@ public:
             HandleMenuInput(ped, state, save);
             DrawMenu(state);
         } else if (activeDrink_ != DrinkKind::None) {
-            // Khi dang cam ly ngoai menu: bam E de nhap ngum, B de dat xuong
-            ShowHelp("Dang cam do uong: ~INPUT_CONTEXT~ nhap ngum | ~INPUT_FRONTEND_CANCEL~ bo ly");
+            // Khi dang cam ly ngoai menu (ke ca luc dang ngoi): E nhap ngum, B bo ly
+            ShowHelp(isSitting_
+                ? "Dang ngoi uong: ~INPUT_CONTEXT~ nhap ngum | ~INPUT_FRONTEND_CANCEL~ bo ly | Nhay de dung"
+                : "Dang cam do uong: ~INPUT_CONTEXT~ nhap ngum | ~INPUT_FRONTEND_CANCEL~ bo ly");
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlContext)) {
                 SipActiveDrink(ped, state, save);
             } else if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlCancel)) {
                 ClearHandProp(ped);
                 Notify("~b~Da dat ly xuong.");
             }
+        } else if (isSitting_) {
+            ShowHelp("Dang ngoi chill: ~INPUT_FRONTEND_CANCEL~ mo lai menu | Nhay/Chay de dung day");
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlCancel)) {
+                menuOpen_ = true;
+                cursor_ = 6; // tro thang ve nhom do uong/hut
+                UiInput::SetMenuOpen(state, true);
+                PlayUiSound("SELECT");
+            }
         }
     }
 
     // Bat dau ngoi theo tu the chon (0 prop ton them)
     void StartSit(Ped ped, SitPose pose) {
-        ClearHandProp(ped);
         if (!isSitting_) {
-            lastStandPos_ = ENTITY::GET_ENTITY_COORDS(ped, true);
+            lastStandPos_ = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
             lastStandValid_ = true;
         }
         const int idx = static_cast<int>(pose);
         if (idx < 0 || idx >= static_cast<int>(SitPose::Count)) return;
 
+        ClearHandProp(ped);
         AI::CLEAR_PED_TASKS(ped);
         AI::TASK_START_SCENARIO_IN_PLACE(
             ped, const_cast<char*>(kSitPoseScenarios[idx]), 0, TRUE
@@ -195,10 +222,9 @@ public:
     }
 
     // Cam ly ca phe / whisky / bia / nuoc ngot tren tay phai (bone 28422)
+    // GIU NGUYEN TU THE NGOI VA CHILL CAM NEU DANG NGOI!
     void EquipDrink(Ped ped, DrinkKind kind) {
-        if (isSitting_) StandUp(ped);
         ClearHandProp(ped);
-
         if (kind == DrinkKind::None) return;
 
         const char* propName = "p_amb_coffeecup_01";
@@ -234,41 +260,15 @@ public:
                 return;
         }
 
-        const Hash modelHash = GAMEPLAY::GET_HASH_KEY(const_cast<char*>(propName));
-        if (!STREAMING::IS_MODEL_IN_CDIMAGE(modelHash)) {
-            Notify("~r~Khong tim thay prop do uong trong game.");
-            return;
-        }
+        const bool attached = AttachHandProp(ped, propName, ox, oy, oz, 0.0f, 0.0f, 0.0f);
+        if (!attached) return;
 
-        STREAMING::REQUEST_MODEL(modelHash);
-        int tries = 0;
-        while (!STREAMING::HAS_MODEL_LOADED(modelHash) && tries < 50) {
-            scriptWait(20);
-            ++tries;
-        }
-        if (!STREAMING::HAS_MODEL_LOADED(modelHash)) {
-            Notify("~r~Tai prop do uong bi qua han.");
-            return;
-        }
-
-        const Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, true);
-        Object obj = OBJECT::CREATE_OBJECT(modelHash, pos.x, pos.y, pos.z + 0.2f, TRUE, TRUE, FALSE);
-        if (obj && ENTITY::DOES_ENTITY_EXIST(obj)) {
-            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(obj, TRUE, TRUE);
-            const int boneIdx = PED::GET_PED_BONE_INDEX(ped, kRightHandBone);
-            ENTITY::ATTACH_ENTITY_TO_ENTITY(
-                obj, ped, boneIdx,
-                ox, oy, oz, 0.0f, 0.0f, 0.0f,
-                TRUE, TRUE, FALSE, TRUE, 1, TRUE
-            );
-            handProp_ = obj;
-            handPropModel_ = modelHash;
-        }
-        STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(modelHash);
-
-        LoadAndPlayUpperAnim(ped, animDict, animName, 50);
+        // Flag 49 = upper body + allow secondary loop tren nen ngoi/dung
+        LoadAndPlayUpperAnim(ped, animDict, animName, 49);
         activeDrink_ = kind;
-        Notify("~g~Da cam ly.~s~ Bam E de nhap ngum, B de bo ly.");
+        Notify(isSitting_
+            ? "~g~Dang ngoi cam ly.~s~ E de nhap ngum, B de bo ly."
+            : "~g~Da cam ly.~s~ Bam E de nhap ngum, B de bo ly.");
     }
 
     void SipActiveDrink(Ped ped, GameState& state, SaveSystem& save) {
@@ -307,20 +307,34 @@ public:
         save.Save(state);
     }
 
-    // Bat dau hut thuoc la hoac can sa (luong 60s + khoi scr_mp_house + filter)
+    // Bat dau hut thuoc la hoac can sa (GIU NGUYEN TU THE NGOI + CHILL CAM + KHOI LAP 4.5s)
     void StartSmoke(Ped ped, GameState& state, SaveSystem& save, HighLevel level) {
-        if (isSitting_) StandUp(ped);
-        ClearHandProp(ped);
-
         const bool isWeed = (level != HighLevel::None);
-        char* scenario = const_cast<char*>(isWeed ? "WORLD_HUMAN_SMOKING_POT" : "WORLD_HUMAN_SMOKING");
-        AI::CLEAR_PED_TASKS(ped);
-        AI::TASK_START_SCENARIO_IN_PLACE(ped, scenario, 0, TRUE);
+        const DWORD now = GAMEPLAY::GET_GAME_TIMER();
 
-        // Khoi nhe o dau dieu / tho ra bang PTFX goc
+        if (isSitting_) {
+            // Giu nguyen scenario ngoi & chill cam, chi gan dieu thuoc vao tay phai + anim upper body
+            ClearHandProp(ped);
+            AttachHandProp(ped, isWeed ? "prop_sh_joint_01" : "ng_proc_cigarette01a",
+                           0.01f, 0.02f, -0.01f, 0.0f, 0.0f, 0.0f);
+            LoadAndPlayUpperAnim(ped,
+                                 "amb@world_human_aa_smoke@male@idle_a",
+                                 isWeed ? "idle_c" : "idle_a",
+                                 49);
+        } else {
+            ClearHandProp(ped);
+            char* scenario = const_cast<char*>(isWeed ? "WORLD_HUMAN_SMOKING_POT" : "WORLD_HUMAN_SMOKING");
+            AI::CLEAR_PED_TASKS(ped);
+            AI::TASK_START_SCENARIO_IN_PLACE(ped, scenario, 0, TRUE);
+        }
+
+        // Bat dau khoi PTFX ngay + hen gio nha khoi moi 4.5 giay
         SpawnSmokePtfx(ped);
+        isSmoking_ = true;
+        smokeStartMs_ = now;
+        lastPuffMs_ = now;
 
-        // Hieu ung giam stress ngay
+        // Giam stress ngay
         AddNeeds(state, 0.0f, 0.0f, isWeed ? -25.0f : -8.0f);
         save.Save(state);
 
@@ -330,14 +344,15 @@ public:
             activeHighLevel_ = level;
             isHighActive_ = true;
             highFadeStarted_ = false;
-            highStartMs_ = GAMEPLAY::GET_GAME_TIMER();
-            Notify("~p~Dang hut can sa (60s) — -25 stress");
+            Notify(isSitting_
+                ? "~p~Dang ngoi chill hut can sa (60s) — -25 stress"
+                : "~p~Dang hut can sa (60s) — -25 stress");
         } else {
-            Notify("~b~Dang hut thuoc la — -8 stress");
+            Notify(isSitting_
+                ? "~b~Dang ngoi hut thuoc la (30s) — -8 stress"
+                : "~b~Dang hut thuoc la (30s) — -8 stress");
         }
     }
-
-    bool IsSitting() const { return isSitting_; }
 
     // Ngoi dung toa do ghe da chup + goc camera chill 3/4 + mo menu uong/hut
     void StartSeatSpot(GameState& state, float x, float y, float z, float zOffset, float heading, SitPose pose) {
@@ -359,7 +374,7 @@ public:
         CreateChillCam(ped, x, y, sitZ, heading);
         if (!menuOpen_) {
             menuOpen_ = true;
-            cursor_ = 0;
+            cursor_ = 6; // Mo san o dong "Cam ca phe nong" cho tien chon combo ngoi + uong/hut
             UiInput::SetMenuOpen(state, true);
         }
         PlayUiSound("SELECT");
@@ -369,12 +384,13 @@ public:
     void Shutdown(GameState& state) {
         const Ped ped = PLAYER::PLAYER_PED_ID();
         if (ENTITY::DOES_ENTITY_EXIST(ped)) {
-            if (isSitting_) StandUp(ped);
             ClearHandProp(ped);
+            if (isSitting_) StandUp(ped);
             StopHighScreenEffect(activeHighLevel_, false);
             CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         }
         DestroyChillCam();
+        isSmoking_ = false;
         isHighActive_ = false;
         highFadeStarted_ = false;
         activeHighLevel_ = HighLevel::None;
@@ -414,6 +430,44 @@ private:
             chillCam_ = 0;
         }
     }
+
+    bool AttachHandProp(Ped ped, const char* propName,
+                        float ox, float oy, float oz,
+                        float rx, float ry, float rz) {
+        const Hash modelHash = GAMEPLAY::GET_HASH_KEY(const_cast<char*>(propName));
+        if (!STREAMING::IS_MODEL_IN_CDIMAGE(modelHash)) {
+            Notify("~r~Khong tim thay prop trong game.");
+            return false;
+        }
+
+        STREAMING::REQUEST_MODEL(modelHash);
+        int tries = 0;
+        while (!STREAMING::HAS_MODEL_LOADED(modelHash) && tries < 50) {
+            scriptWait(20);
+            ++tries;
+        }
+        if (!STREAMING::HAS_MODEL_LOADED(modelHash)) {
+            Notify("~r~Tai prop bi qua han.");
+            return false;
+        }
+
+        const Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        Object obj = OBJECT::CREATE_OBJECT(modelHash, pos.x, pos.y, pos.z + 0.2f, TRUE, TRUE, FALSE);
+        if (obj && ENTITY::DOES_ENTITY_EXIST(obj)) {
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(obj, TRUE, TRUE);
+            const int boneIdx = PED::GET_PED_BONE_INDEX(ped, kRightHandBone);
+            ENTITY::ATTACH_ENTITY_TO_ENTITY(
+                obj, ped, boneIdx,
+                ox, oy, oz, rx, ry, rz,
+                TRUE, TRUE, FALSE, TRUE, 1, TRUE
+            );
+            handProp_ = obj;
+            handPropModel_ = modelHash;
+        }
+        STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(modelHash);
+        return (handProp_ != 0);
+    }
+
     bool      menuOpen_ = false;
     int       cursor_ = 0;
 
@@ -427,10 +481,13 @@ private:
     Hash      handPropModel_ = 0;
     int       alcoholSips_ = 0;
 
+    bool      isSmoking_ = false;
+    DWORD     smokeStartMs_ = 0;
+    DWORD     lastPuffMs_ = 0;
+
     bool      isHighActive_ = false;
     bool      highFadeStarted_ = false;
     HighLevel activeHighLevel_ = HighLevel::None;
-    DWORD     highStartMs_ = 0;
 
     static constexpr int kMenuItems = 13;
 
@@ -477,41 +534,39 @@ private:
             "Ngoi quay bar",
             "Ngoi cam ly (combo)",
             "Nam thu gian",
-            "Cam ca phe nong",
-            "Cam whisky",
-            "Cam bia chai",
-            "Cam nuoc ngot",
-            "Hut thuoc la (-8 stress)",
+            "Cam ca phe nong (giu tu the)",
+            "Cam whisky (giu tu the)",
+            "Cam bia chai (giu tu the)",
+            "Cam nuoc ngot (giu tu the)",
+            "Hut thuoc la 30s (-8 stress)",
             "Hut can sa Chill 60s (-25 stress)",
-            "Dung tat ca & don sach"
+            "Dung day & don sach"
         };
 
         const float cx = 0.16f;
         const float topY = 0.22f;
         const float rowH = 0.032f;
-        const float panelW = 0.24f;
+        const float panelW = 0.26f;
         const float headerH = 0.042f;
         const float totalH = headerH + (kMenuItems * rowH) + 0.036f;
 
-        // Khung nen toi de doc tren iPhone
         UiInput::DrawPanel(cx, topY + totalH * 0.5f - 0.01f, panelW, totalH, 12, 16, 22, 225);
         UiInput::DrawPanel(cx, topY + 0.012f, panelW, headerH, 28, 92, 148, 240);
-        DrawText2D(cx - 0.11f, topY - 0.002f, 0.36f, "CHUONG 2 - SINH HOAT", 255, 255, 255, 255);
+        DrawText2D(cx - 0.12f, topY - 0.002f, 0.35f, "CHUONG 2 - SINH HOAT", 255, 255, 255, 255);
 
         for (int i = 0; i < kMenuItems; ++i) {
             const float ry = topY + headerH + 0.004f + i * rowH;
             if (i == cursor_) {
                 UiInput::DrawPanel(cx, ry + rowH * 0.42f, panelW - 0.006f, rowH - 0.002f, 235, 240, 245, 235);
-                DrawText2D(cx - 0.11f, ry, 0.29f, labels[i], 15, 18, 24, 255);
+                DrawText2D(cx - 0.12f, ry, 0.28f, labels[i], 15, 18, 24, 255);
             } else {
-                DrawText2D(cx - 0.11f, ry, 0.29f, labels[i], 235, 240, 245, 245);
+                DrawText2D(cx - 0.12f, ry, 0.28f, labels[i], 235, 240, 245, 245);
             }
         }
 
-        // Thanh trang thai nho ben duoi
         char status[96];
         std::snprintf(status, sizeof(status), "Khat: %.0f  |  Stress: %.0f", state.needs.thirst, state.needs.stress);
-        DrawText2D(cx - 0.11f, topY + headerH + kMenuItems * rowH + 0.008f, 0.25f, status, 160, 220, 255, 240);
+        DrawText2D(cx - 0.12f, topY + headerH + kMenuItems * rowH + 0.008f, 0.25f, status, 160, 220, 255, 240);
     }
 
     void ClearHandProp(Ped ped) {
@@ -533,18 +588,23 @@ private:
     void EndSmokeAndHigh(Ped ped, GameState& state, SaveSystem& save, bool notify) {
         StopHighScreenEffect(activeHighLevel_, false);
         CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
+        isSmoking_ = false;
         isHighActive_ = false;
         highFadeStarted_ = false;
         activeHighLevel_ = HighLevel::None;
+        if (handProp_ && activeDrink_ == DrinkKind::None) {
+            ClearHandProp(ped);
+        }
 #if CHUONG2_ENABLE_PTFX
         STREAMING::_REMOVE_NAMED_PTFX_ASSET(const_cast<char*>("scr_mp_house"));
 #endif
         if (ENTITY::DOES_ENTITY_EXIST(ped)) {
-            AI::CLEAR_PED_TASKS(ped);
+            if (isSitting_) AI::CLEAR_PED_SECONDARY_TASK(ped);
+            else            AI::CLEAR_PED_TASKS(ped);
         }
         save.Save(state);
         if (notify) {
-            Notify("~b~Hieu ung can sa da ket thuc.");
+            Notify("~b~Da hut xong.");
         }
     }
 
@@ -561,8 +621,8 @@ private:
             GRAPHICS::_SET_PTFX_ASSET_NEXT_CALL(asset);
             GRAPHICS::START_PARTICLE_FX_NON_LOOPED_ON_ENTITY(
                 const_cast<char*>("scr_sh_cig_exhale_nose"),
-                ped, 0.0f, 0.10f, 0.65f, 0.0f, 0.0f, 0.0f,
-                1.0f, FALSE, FALSE, FALSE
+                ped, 0.0f, 0.12f, 0.65f, 0.0f, 0.0f, 0.0f,
+                1.1f, FALSE, FALSE, FALSE
             );
         }
 #else
