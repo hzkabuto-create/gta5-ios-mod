@@ -326,6 +326,19 @@ static void ShowNotification(const char* msg) {
     UI::_DRAW_NOTIFICATION(FALSE, TRUE);
 }
 
+static void FormatMoney(int amount, char* out, size_t outSize) {
+    char raw[32];
+    std::snprintf(raw, sizeof(raw), "%d", amount < 0 ? -amount : amount);
+    size_t len = std::strlen(raw);
+    size_t pos = 0;
+    if (amount < 0 && pos + 1 < outSize) out[pos++] = '-';
+    for (size_t i = 0; i < len && pos + 1 < outSize; ++i) {
+        if (i > 0 && (len - i) % 3 == 0 && pos + 1 < outSize) out[pos++] = ',';
+        out[pos++] = raw[i];
+    }
+    out[pos] = '\0';
+}
+
 static void ShowPhoneEmailToast(const char* sender, const char* subject, const char* body) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)body);
@@ -538,19 +551,21 @@ static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurc
 
     SaveMailbox();
 
-    // Hien thong bao kieu email den trong dien thoai
+    // Hien thong bao kieu email den trong dien thoai (< 95 ky tu de khong bi GTA cat gia tien)
     char subject[96];
-    char body[200];
+    char moneyStr[32];
+    char body[160];
+    FormatMoney(m.amount, moneyStr, sizeof(moneyStr));
     if (isPurchase) {
         std::snprintf(subject, sizeof(subject), "Hop dong mua #D8-%04d", m.contractSeq);
         std::snprintf(body, sizeof(body),
-                      "Ban da so huu thanh cong ~g~%s~s~.\nChu moi: %s | Gia tri: $%d\nXem chi tiet trong Hop thu Dynasty 8.",
-                      m.propName, m.ownerName, m.amount);
+                      "~g~%s~s~\nChu moi: %s\nGia tri: ~g~$%s~s~",
+                      m.propName, m.ownerName, moneyStr);
     } else {
         std::snprintf(subject, sizeof(subject), "Xac nhan ban #D8-%04d", m.contractSeq);
         std::snprintf(body, sizeof(body),
-                      "Da chuyen nhuong ~y~%s~s~.\nBen ban: %s | Nhan ve: +$%d\nXem chi tiet trong Hop thu Dynasty 8.",
-                      m.propName, m.ownerName, m.amount);
+                      "~y~%s~s~\nBen ban: %s\nNhan ve: ~y~+$%s~s~",
+                      m.propName, m.ownerName, moneyStr);
     }
     PlaySoundUI("Text_Arrive_Tone", "Phone_SoundSet_Default");
     ShowPhoneEmailToast("Dynasty 8 Real Estate", subject, body);
@@ -562,6 +577,7 @@ static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurc
 static void LockNearbyGateProps(const Vec3f& pos, float radius, bool locked) {
     for (int k = 0; k < kNumGatePropNames; ++k) {
         Hash h = GAMEPLAY::GET_HASH_KEY((char*)kGatePropNames[k]);
+        OBJECT::SET_STATE_OF_CLOSEST_DOOR_OF_TYPE(h, pos.x, pos.y, pos.z, locked ? TRUE : FALSE, 0.0f, FALSE);
         Object obj = OBJECT::GET_CLOSEST_OBJECT_OF_TYPE(pos.x, pos.y, pos.z, radius, h, FALSE, FALSE, FALSE);
         if (obj && ENTITY::DOES_ENTITY_EXIST(obj)) {
             ENTITY::FREEZE_ENTITY_POSITION(obj, locked ? TRUE : FALSE);
@@ -841,7 +857,6 @@ static void EnterApartment(int idx) {
         scriptWait(25);
         ++tries;
     }
-
     ENTITY::FREEZE_ENTITY_POSITION(ped, FALSE);
     g_InApartment = true;
     g_CurrentPropIdx = idx;
@@ -1344,6 +1359,7 @@ static void RenderMenu() {
             int count = 0;
 
             if (p.useElevator) { labels[count] = "Vao can ho (thang may)"; actions[count++] = 0; }
+            else               { labels[count] = "Vao nha (Mo cong / Di qua)"; actions[count++] = 0; }
             if (p.garageCapacity > 0) {
                 labels[count] = (p.garageCapacity == 6) ? "Vao Garage 6 xe" : "Vao Garage 10 xe";
                 actions[count++] = 1;
@@ -1562,9 +1578,25 @@ void ScriptMain() {
                 }
             }
 
-            // (B) Diem mua nha / cua vao ngoai duong
+            // (B) Diem mua nha / cua vao ngoai duong (preload banner Dynasty 8 som tu 15m)
             float dDoor = DistSq(pos.x, pos.y, pos.z, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
+
+            // (A2) Khi DA MUA nha co cong: neu cong map mod van dong cung, cho phep bam E mo cong vao thang nha
+            if (p.hasGateLock && owned && !inVeh && dDoor >= 6.25f) {
+                float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
+                if (dGate < 4.8f) {
+                    ShowHelp("Bam ~INPUT_CONTEXT~ de mo cong vao nha");
+                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                        EnterApartment(i);
+                        break;
+                    }
+                }
+            }
             if (dDoor < 225.0f) {
+                if (!g_BannerRequested) {
+                    GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDynastyBannerDict, FALSE);
+                    g_BannerRequested = true;
+                }
                 DrawSafeMarker(p.buildInPos.x, p.buildInPos.y, p.buildInPos.z,
                                owned ? 60 : 80, owned ? 220 : 165, owned ? 120 : 255, 155);
                 if (dDoor < 6.25f && !inVeh) {
@@ -1656,7 +1688,7 @@ void ScriptMain() {
                 const Property& sp = g_Props[seat->aptIdx];
                 if (!sp.hasGateLock || sp.ownerChar == myChar) {
                     char msg[96];
-                    std::snprintf(msg, sizeof(msg), "Bam ~INPUT_CONTEXT~ de ngoi: %s", seat->label);
+                    std::snprintf(msg, sizeof(msg), "Bam ~INPUT_CONTEXT~ de ngoi (%s)", seat->label);
                     ShowHelp(msg);
                     if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
                         g_Chuong2Lifestyle.StartSeatSpot(
