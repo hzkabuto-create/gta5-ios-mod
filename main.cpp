@@ -7,12 +7,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <string>
+
 #include "core_state.h"
 #include "save_system.h"
 #include "streamer.h"
 #include "ui_input.h"
 #include "apartments.h"
 #include "lifestyle.h"
+
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -27,35 +30,30 @@
 #endif
 
 // ============================================================================
-// CẤU HÌNH ĐIỀU KHIỂN CHUẨN CẢM ỨNG IPHONE (GTA V Control IDs)
+// CAU HINH DIEU KHIEN CHUAN CAM UNG IPHONE (GTA V Control IDs)
 // ============================================================================
-#define INPUT_CONTEXT 51    // E / D-Pad Phải (Tương tác cửa, tủ đồ, garage)
-#define INPUT_UP      172   // D-Pad Lên
-#define INPUT_DOWN    173   // D-Pad Xuống
-#define INPUT_SELECT  176   // A / Xác nhận
-#define INPUT_CANCEL  177   // B / Quay lại / Đóng menu
+#define INPUT_CONTEXT 51    // E / D-Pad Phai
+#define INPUT_UP      172   // D-Pad Len
+#define INPUT_DOWN    173   // D-Pad Xuong
+#define INPUT_LEFT    174   // D-Pad Trai
+#define INPUT_RIGHT   175   // D-Pad Phai
+#define INPUT_SELECT  176   // A / Xac nhan
+#define INPUT_CANCEL  177   // B / Quay lai / Dong menu
 
-// Bật = 1 để dùng icon nhà gốc (40) đổi màu tránh lỗi ô vuông trên iOS
 #define USE_SAFE_BLIP_ICON 1
 
-static const int kMaxProperties     = 5;
-static const int kMaxCarsPerGarage  = 10; // 10 xe (Tower) hoặc 6 xe (Stilt House)
-static const int kNumPenthouseStyles = 8;
+static const int kMaxProperties      = Chuong2::kNumApartments; // 5 can moi
+static const int kMaxCarsPerGarage   = 10;
+static const int kNumPenthouseStyles = Chuong2::kNumPenthouseIplStyles; // 8 style IPL
+static const int kNumVehicleModSlots = 49; // 0..48 (bao gom engine/brake/spoiler/wheels...)
 
-// Banner gốc của game (Dynasty 8)
+// Banner goc cua game (Dynasty 8)
 static char kDynastyBannerDict[] = "shopui_title_dynasty8";
 static char kDynastyBannerTex[]  = "shopui_title_dynasty8";
 
-// 8 phong cách nội thất IPL của Eclipse Towers Penthouse Suite 3 (trích từ Helper.cs)
 static const char* const kPenthouseIpls[kNumPenthouseStyles] = {
-    "apa_v_mp_h_01_c", // Modern
-    "apa_v_mp_h_02_c", // Moody
-    "apa_v_mp_h_03_c", // Vibrant
-    "apa_v_mp_h_04_c", // Sharp
-    "apa_v_mp_h_05_c", // Monochrome
-    "apa_v_mp_h_06_c", // Seductive
-    "apa_v_mp_h_07_c", // Regal
-    "apa_v_mp_h_08_c", // Aqua
+    "apa_v_mp_h_01_c", "apa_v_mp_h_02_c", "apa_v_mp_h_03_c", "apa_v_mp_h_04_c",
+    "apa_v_mp_h_05_c", "apa_v_mp_h_06_c", "apa_v_mp_h_07_c", "apa_v_mp_h_08_c",
 };
 static const char* const kPenthouseStyleNames[kNumPenthouseStyles] = {
     "Modern", "Moody", "Vibrant", "Sharp",
@@ -63,7 +61,7 @@ static const char* const kPenthouseStyleNames[kNumPenthouseStyles] = {
 };
 
 // ============================================================================
-// TỌA ĐỘ GARAGE GỐC TRÍCH TỪ SPA II (TenCarGarage.cs & SixCarGarage.cs)
+// TOA DO GARAGE GOC TRICH TU SPA II (10 XE & 6 XE)
 // ============================================================================
 struct Vec3f { float x, y, z; };
 struct SlotCoord { float x, y, z, h; };
@@ -101,105 +99,115 @@ static const SlotCoord kSixCarSlots[6] = {
 };
 
 // ============================================================================
-// CẤU TRÚC BẤT ĐỘNG SẢN & XE
+// CAU TRUC XE (LUU DAY DU MAU + DO + TURBO + XENON + KINH + MAM)
 // ============================================================================
 struct SavedCar {
     bool used;
     Hash model;
     int  primaryColor;
     int  secondaryColor;
+    int  pearlColor;
+    int  wheelColor;
+    int  windowTint;
+    int  wheelType;
+    int  plateIndex;
+    bool turbo;
+    bool xenon;
+    int  mods[kNumVehicleModSlots]; // -1 = mac dinh
     char plate[16];
 };
 
 struct Property {
-    int         id;             // ID gốc trong SPA II
+    int         id;
     const char* name;
     int         price;
-    int         garageCapacity; // 10 hoặc 6
-    bool        supportsIpl;    // true cho Eclipse Towers PH Suite 3
+    int         garageCapacity; // 0 = khong garage, 6 / 10 xe
+    bool        useElevator;    // true = dich chuyen thang may
+    bool        hasGateLock;    // true = khoa cong truoc khi mua
+    bool        hasBed;
+    bool        supportsIpl;
 
-    // Tọa độ bên ngoài (BuildingList.cs)
     Vec3f buildInPos;  float buildInH;
+    Vec3f gatePos;
     Vec3f buildOutPos; float buildOutH;
     Vec3f garInPos;
     Vec3f garOutPos;   float garOutH;
-
-    // Tọa độ bên trong căn hộ (BuildingList.cs)
-    Vec3f aptInPos;    // Điểm xuất hiện khi vào nhà
-    Vec3f aptDoorPos;  // Cửa ra bên trong
+    Vec3f aptInPos;
+    Vec3f aptDoorPos;
     Vec3f wardrobePos; float wardrobeH;
+    Vec3f bedPos;
+    float lockZoneRadius;
 
-    // Dữ liệu lưu trữ
-    int      ownerChar;   // -1 = chưa mua, 0 = Michael, 1 = Franklin, 2 = Trevor
-    int      styleIdx;    // 0..7 (dành cho Eclipse PH Suite 3)
+    int      ownerChar; // -1 = chua mua, 0 = Michael, 1 = Franklin, 2 = Trevor
+    int      styleIdx;  // 0..7
     Blip     blip;
     SavedCar cars[kMaxCarsPerGarage];
 };
 
-static Property g_Props[kMaxProperties] = {
-    {
-        81, "Eclipse Towers PH Suite 3", 1100000, 10, true,
-        { -778.813f,  312.663f,  84.698f },  12.4f,
-        { -777.369f,  310.210f,  84.698f }, 185.7f,
-        { -796.119f,  308.407f,  84.966f },
-        { -796.265f,  302.510f,  85.154f }, 179.5f,
-        { -781.560f,  320.620f, 186.949f },
-        { -781.684f,  314.919f, 186.914f },
-        { -796.890f,  328.286f, 189.705f },   1.6f,
-        -1, 0, 0, {}
-    },
-    {
-        83, "3655 Wild Oats Drive", 800000, 6, false,
-        { -176.128f,  501.820f, 136.420f }, 181.9f,
-        { -177.775f,  504.334f, 135.864f },  18.0f,
-        { -189.307f,  502.660f, 133.909f },
-        { -187.563f,  502.250f, 134.130f }, 332.1f,
-        { -173.286f,  495.018f, 137.667f },
-        { -175.311f,  500.590f, 136.654f },
-        { -167.389f,  487.811f, 132.844f }, 191.5f,
-        -1, 0, 0, {}
-    },
-    {
-        38, "4 Integrity Way Apt 30", 476000, 10, false,
-        {  -48.775f, -589.661f,  36.953f }, 154.7f,
-        {  -51.944f, -586.449f,  35.619f },  69.1f,
-        {  -31.382f, -622.336f,  35.192f },
-        {  -24.074f, -624.983f,  35.091f }, 251.6f,
-        {  -21.097f, -580.488f,  90.115f },
-        {  -15.535f, -582.835f,  89.115f },
-        {  -37.885f, -583.831f,  82.923f }, 256.1f,
-        -1, 0, 0, {}
-    },
-    {
-        70, "Tinsel Towers Apt 42", 984000, 10, false,
-        { -614.350f,   36.951f,  42.570f }, 267.8f,
-        { -615.476f,   34.851f,  42.533f }, 177.5f,
-        { -634.395f,   56.086f,  43.713f },
-        { -641.866f,   57.050f,  43.413f },  84.9f,
-        { -614.032f,   58.944f,  98.236f },
-        { -607.331f,   58.780f,  97.200f },
-        { -594.663f,   55.686f,  95.998f }, 175.7f,
-        -1, 0, 0, {}
-    },
-    {
-        5, "3 Alta St Apt 10", 217000, 10, false,
-        { -259.806f, -969.440f,  30.220f },  70.9f,
-        { -261.124f, -972.857f,  30.220f }, 203.1f,
-        { -279.759f, -995.955f,  24.531f },
-        { -271.563f, -999.223f,  26.022f }, 249.7f,
-        { -262.972f, -965.515f,  76.231f },
-        { -264.744f, -969.711f,  76.231f },
-        { -265.474f, -947.671f,  70.039f }, 160.7f,
-        -1, 0, 0, {}
-    },
-};
+static Property g_Props[kMaxProperties] = {};
 
-// Trạng thái runtime
+static void InitPropertiesFromApartments() {
+    for (int i = 0; i < kMaxProperties; ++i) {
+        const Chuong2::ApartmentDef& a = Chuong2::kApartments[i];
+        Property& p = g_Props[i];
+        p.id             = a.spaId;
+        p.name           = a.name;
+        p.price          = a.price;
+        p.garageCapacity = a.garageCapacity;
+        p.useElevator    = a.useElevator;
+        p.hasGateLock    = a.hasGateLock;
+        p.hasBed         = a.hasBed;
+        p.supportsIpl    = a.supportsIpl;
+        p.buildInPos     = { a.doorOut.x, a.doorOut.y, a.doorOut.z };
+        p.buildInH       = a.doorOutHeading;
+        p.gatePos        = { a.gatePos.x, a.gatePos.y, a.gatePos.z };
+        p.buildOutPos    = { a.doorOut.x, a.doorOut.y, a.doorOut.z };
+        p.buildOutH      = a.doorOutHeading;
+        p.garInPos       = { a.garInPos.x, a.garInPos.y, a.garInPos.z };
+        p.garOutPos      = { a.garOutPos.x, a.garOutPos.y, a.garOutPos.z };
+        p.garOutH        = a.garOutHeading;
+        p.aptInPos       = { a.interiorPos.x, a.interiorPos.y, a.interiorPos.z };
+        p.aptDoorPos     = { a.interiorPos.x, a.interiorPos.y, a.interiorPos.z };
+        p.wardrobePos    = { a.wardrobePos.x, a.wardrobePos.y, a.wardrobePos.z };
+        p.wardrobeH      = 0.0f;
+        p.bedPos         = { a.bedPos.x, a.bedPos.y, a.bedPos.z };
+        p.lockZoneRadius = a.lockZoneRadius;
+        p.ownerChar      = -1;
+        p.styleIdx       = a.defaultIplStyle;
+        p.blip           = 0;
+        for (int s = 0; s < kMaxCarsPerGarage; ++s) {
+            p.cars[s].used = false;
+            for (int m = 0; m < kNumVehicleModSlots; ++m) p.cars[s].mods[m] = -1;
+        }
+    }
+}
+
+// ============================================================================
+// TRANG THAI RUNTIME
+// ============================================================================
 enum MenuMode {
     MENU_NONE = 0,
     MENU_PROPERTY = 1,
     MENU_STYLE = 2,
     MENU_GARAGE_MGMT = 3,
+    MENU_WARDROBE = 4,
+};
+
+struct WardrobeSlot {
+    const char* label;
+    bool isProp;   // true = prop (mu/kinh), false = component (ao/quan/giay...)
+    int  slotId;
+};
+
+static const WardrobeSlot kWardrobeSlots[8] = {
+    { "Ao ngoai",  false, 11 },
+    { "Ao trong",  false,  8 },
+    { "Quan",      false,  4 },
+    { "Giay",      false,  6 },
+    { "Phu kien",  false,  7 },
+    { "Balo/Tui",  false,  5 },
+    { "Mu",        true,   0 },
+    { "Kinh",      true,   1 },
 };
 
 static MenuMode g_MenuMode          = MENU_NONE;
@@ -210,12 +218,9 @@ static bool     g_InGarage          = false;
 static int      g_CurrentPropIdx    = -1;
 static int      g_PinnedInteriorId  = 0;
 static int      g_ActiveIplIdx      = -1;
-static int      g_OutfitIdx         = 0;
 static bool     g_BannerRequested   = false;
 static Vehicle  g_SpawnedCars[kMaxCarsPerGarage] = {};
-// ============================================================================
-// [CHUONG 2 - PHASE 0] BO KHUNG LOI (CORE STATE / SAVE / STREAMER)
-// ============================================================================
+
 static std::string ResolveChuong2SavePath() {
     const char* home = std::getenv("HOME");
     if (home && home[0] != '\0') {
@@ -226,12 +231,13 @@ static std::string ResolveChuong2SavePath() {
     return std::string(Chuong2::kSaveFileName);
 }
 
-static Chuong2::SaveSystem   g_Chuong2Save;
-static Chuong2::ZoneStreamer g_Chuong2Streamer;
+static Chuong2::SaveSystem       g_Chuong2Save;
+static Chuong2::ZoneStreamer     g_Chuong2Streamer;
 static Chuong2::ApartmentManager g_Chuong2Apts;
 static Chuong2::LifestyleSystem  g_Chuong2Lifestyle;
+
 // ============================================================================
-// HÀM TIỆN ÍCH (CHUẨN NATIVES.H IOS)
+// HAM TIEN ICH
 // ============================================================================
 static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) {
     float dx = x1 - x2, dy = y1 - y2, dz = z1 - z2;
@@ -240,7 +246,7 @@ static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) 
 
 static void SanitizePlate(char* s) {
     for (; *s; ++s) {
-        if (*s == ',' || *s == '\n' || *s == '\r' || *s == ';') *s = ' ';
+        if (*s == ',' || *s == '\n' || *s == '\r' || *s == ';' || *s == '|') *s = ' ';
     }
 }
 
@@ -258,7 +264,6 @@ static void ShowHelp(const char* msg) {
 
 static void DrawText2D(const char* text, float x, float y, float scale,
                        int r, int g, int b, int a, int justify = 0) {
-    // justify: 0 = center, 1 = left
     UI::SET_TEXT_FONT(0);
     UI::SET_TEXT_PROPORTIONAL(TRUE);
     UI::SET_TEXT_SCALE(0.0f, scale);
@@ -298,6 +303,12 @@ static int GetCurrentCharIndex() {
     return 1;
 }
 
+static const char* GetCharName(int charIdx) {
+    if (charIdx == 0) return "Michael";
+    if (charIdx == 2) return "Trevor";
+    return "Franklin";
+}
+
 static Hash GetCashStatHash(int charIdx) {
     if (charIdx == 0) return GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
     if (charIdx == 2) return GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
@@ -333,8 +344,18 @@ static void CloseMenu() {
     }
 }
 
+static void SyncOwnershipToChuong2() {
+    int myChar = GetCurrentCharIndex();
+    int mask = 0;
+    for (int i = 0; i < kMaxProperties; ++i) {
+        if (g_Props[i].ownerChar == myChar) mask |= (1 << i);
+    }
+    Chuong2::State().ownedApartmentsMask = mask;
+    g_Chuong2Save.Save(Chuong2::State());
+}
+
 // ============================================================================
-// LƯU / TẢI FILE SAVE CỤC BỘ TRÊN IOS
+// LUU / TAI FILE SAVE V2 (LUU DAY DU MAU + DO XE, TUONG THICH NGUOC V1)
 // ============================================================================
 static FILE* OpenSaveFile(const char* mode) {
     const char* home = std::getenv("HOME");
@@ -352,30 +373,38 @@ static FILE* OpenSaveFile(const char* mode) {
 static void SaveData() {
     FILE* f = OpenSaveFile("w");
     if (!f) return;
-    std::fprintf(f, "SPAII_IOS_V1 %d\n", kMaxProperties);
+    std::fprintf(f, "SPAII_IOS_V2 %d\n", kMaxProperties);
     for (int i = 0; i < kMaxProperties; ++i) {
         Property& p = g_Props[i];
         std::fprintf(f, "P,%d,%d,%d\n", i, p.ownerChar, p.styleIdx);
-        for (int s = 0; s < p.garageCapacity; ++s) {
-            if (p.cars[s].used) {
-                char plate[16];
-                std::strncpy(plate, p.cars[s].plate, 15);
-                plate[15] = '\0';
-                SanitizePlate(plate);
-                std::fprintf(f, "V,%d,%d,%u,%d,%d,%s\n",
-                             i, s, (unsigned int)p.cars[s].model,
-                             p.cars[s].primaryColor, p.cars[s].secondaryColor,
-                             plate[0] ? plate : "NONE");
+        for (int s = 0; s < kMaxCarsPerGarage; ++s) {
+            if (!p.cars[s].used) continue;
+            const SavedCar& sc = p.cars[s];
+            char plate[16];
+            std::strncpy(plate, sc.plate, 15);
+            plate[15] = '\0';
+            SanitizePlate(plate);
+            std::fprintf(f, "V2,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
+                         i, s, (unsigned int)sc.model,
+                         sc.primaryColor, sc.secondaryColor,
+                         sc.pearlColor, sc.wheelColor,
+                         sc.windowTint, sc.wheelType, sc.plateIndex,
+                         sc.turbo ? 1 : 0, sc.xenon ? 1 : 0,
+                         plate[0] ? plate : "NONE");
+            for (int m = 0; m < kNumVehicleModSlots; ++m) {
+                std::fprintf(f, ",%d", sc.mods[m]);
             }
+            std::fprintf(f, "\n");
         }
     }
     std::fclose(f);
+    SyncOwnershipToChuong2();
 }
 
 static void LoadData() {
     FILE* f = OpenSaveFile("r");
     if (!f) return;
-    char line[256];
+    char line[1024];
     while (std::fgets(line, sizeof(line), f)) {
         if (line[0] == 'P' && line[1] == ',') {
             int i = -1, owner = -1, style = 0;
@@ -384,22 +413,63 @@ static void LoadData() {
                 g_Props[i].ownerChar = owner;
                 if (style >= 0 && style < kNumPenthouseStyles) g_Props[i].styleIdx = style;
             }
+        } else if (std::strncmp(line, "V2,", 3) == 0) {
+            int ti = 0, ts = 0;
+            unsigned int model = 0;
+            if (std::sscanf(line, "V2,%d,%d,%u", &ti, &ts, &model) != 3) continue;
+            char* tok = std::strtok(line + 3, ",\r\n");
+            int vals[12] = {};
+            int idx = 0;
+            while (tok && idx < 12) {
+                vals[idx++] = std::atoi(tok);
+                tok = std::strtok(nullptr, ",\r\n");
+            }
+            if (idx < 12) continue;
+            int i = ti, s = ts;
+            if (i < 0 || i >= kMaxProperties || s < 0 || s >= kMaxCarsPerGarage || model == 0) continue;
+            SavedCar& sc = g_Props[i].cars[s];
+            sc.used           = true;
+            sc.model          = (Hash)model;
+            sc.primaryColor   = vals[3];
+            sc.secondaryColor = vals[4];
+            sc.pearlColor     = vals[5];
+            sc.wheelColor     = vals[6];
+            sc.windowTint     = vals[7];
+            sc.wheelType      = vals[8];
+            sc.plateIndex     = vals[9];
+            sc.turbo          = (vals[10] != 0);
+            sc.xenon          = (vals[11] != 0);
+            if (tok) {
+                if (std::strcmp(tok, "NONE") == 0) sc.plate[0] = '\0';
+                else { std::strncpy(sc.plate, tok, 15); sc.plate[15] = '\0'; }
+                tok = std::strtok(nullptr, ",\r\n");
+            }
+            for (int m = 0; m < kNumVehicleModSlots; ++m) {
+                if (tok) { sc.mods[m] = std::atoi(tok); tok = std::strtok(nullptr, ",\r\n"); }
+                else sc.mods[m] = -1;
+            }
         } else if (line[0] == 'V' && line[1] == ',') {
+            // Tuong thich nguoc save V1
             int i = -1, s = -1, c1 = 0, c2 = 0;
             unsigned int model = 0;
             char plate[16] = {};
             if (std::sscanf(line, "V,%d,%d,%u,%d,%d,%15[^\n\r]", &i, &s, &model, &c1, &c2, plate) >= 5 &&
-                i >= 0 && i < kMaxProperties && s >= 0 && s < g_Props[i].garageCapacity && model != 0) {
+                i >= 0 && i < kMaxProperties && s >= 0 && s < kMaxCarsPerGarage && model != 0) {
                 SavedCar& sc = g_Props[i].cars[s];
                 sc.used = true;
                 sc.model = (Hash)model;
                 sc.primaryColor = c1;
                 sc.secondaryColor = c2;
+                sc.pearlColor = c1;
+                sc.wheelColor = 0;
+                sc.windowTint = -1;
+                sc.wheelType = -1;
+                sc.plateIndex = 0;
+                sc.turbo = false;
+                sc.xenon = false;
+                for (int m = 0; m < kNumVehicleModSlots; ++m) sc.mods[m] = -1;
                 if (std::strcmp(plate, "NONE") == 0) sc.plate[0] = '\0';
-                else {
-                    std::strncpy(sc.plate, plate, 15);
-                    sc.plate[15] = '\0';
-                }
+                else { std::strncpy(sc.plate, plate, 15); sc.plate[15] = '\0'; }
             }
         }
     }
@@ -407,15 +477,13 @@ static void LoadData() {
 }
 
 // ============================================================================
-// BLIP BẢN ĐỒ
+// BLIP BAN DO
 // ============================================================================
 static void RefreshBlips() {
     int myChar = GetCurrentCharIndex();
     for (int i = 0; i < kMaxProperties; ++i) {
         Property& p = g_Props[i];
-        if (p.blip && UI::DOES_BLIP_EXIST(p.blip)) {
-            UI::REMOVE_BLIP(&p.blip);
-        }
+        if (p.blip && UI::DOES_BLIP_EXIST(p.blip)) UI::REMOVE_BLIP(&p.blip);
         p.blip = UI::ADD_BLIP_FOR_COORD(p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
 #if USE_SAFE_BLIP_ICON
         UI::SET_BLIP_SPRITE(p.blip, 40);
@@ -424,9 +492,9 @@ static void RefreshBlips() {
 #endif
         UI::SET_BLIP_SCALE(p.blip, 0.80f);
         UI::SET_BLIP_AS_SHORT_RANGE(p.blip, TRUE);
-        if (p.ownerChar == myChar)        UI::SET_BLIP_COLOUR(p.blip, 2); // Xanh lá: của mình
-        else if (p.ownerChar != -1)       UI::SET_BLIP_COLOUR(p.blip, 1); // Đỏ: nhân vật khác
-        else                              UI::SET_BLIP_COLOUR(p.blip, 3); // Xanh dương: đang bán
+        if (p.ownerChar == myChar)  UI::SET_BLIP_COLOUR(p.blip, 2); // Xanh la: da so huu
+        else if (p.ownerChar != -1) UI::SET_BLIP_COLOUR(p.blip, 1); // Do: nhan vat khac
+        else                        UI::SET_BLIP_COLOUR(p.blip, 3); // Xanh duong: dang ban
 
         UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
         UI::_ADD_TEXT_COMPONENT_STRING((char*)p.name);
@@ -435,7 +503,7 @@ static void RefreshBlips() {
 }
 
 // ============================================================================
-// QUẢN LÝ RAM & IPL NGHIÊM NGẶT CHO IPHONE (4 GB RAM)
+// QUAN LY RAM / INTERIOR / IPL
 // ============================================================================
 static void UnloadAllPenthouseIpls() {
     for (int i = 0; i < kNumPenthouseStyles; ++i) {
@@ -486,7 +554,7 @@ static void LoadInteriorAt(const Vec3f& pos, int iplIdxToLoad) {
 }
 
 // ============================================================================
-// VÀO / RA CĂN HỘ & ĐỔI PHONG CÁCH IPL
+// VAO / RA CAN HO & DOI PHONG CACH IPL (8 STYLE)
 // ============================================================================
 static void EnterApartment(int idx) {
     if (idx < 0 || idx >= kMaxProperties) return;
@@ -526,6 +594,7 @@ static void ExitApartment() {
     Ped ped = PLAYER::PLAYER_PED_ID();
 
     CloseMenu();
+    g_Chuong2Lifestyle.Shutdown(Chuong2::State());
     CAM::DO_SCREEN_FADE_OUT(250);
     scriptWait(280);
 
@@ -534,7 +603,7 @@ static void ExitApartment() {
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.buildOutPos.x, p.buildOutPos.y, p.buildOutPos.z + 0.3f, FALSE, FALSE, FALSE);
     ENTITY::SET_ENTITY_HEADING(ped, p.buildOutH);
 
-    ReleaseActiveInterior(); // Xóa IPL & bỏ pin RAM ngay khi rời nhà
+    ReleaseActiveInterior();
     scriptWait(120);
 
     ENTITY::FREEZE_ENTITY_POSITION(ped, FALSE);
@@ -547,7 +616,6 @@ static void ApplyPenthouseStyle(int propIdx, int newStyleIdx) {
     if (propIdx < 0 || propIdx >= kMaxProperties) return;
     Property& p = g_Props[propIdx];
     if (!p.supportsIpl || newStyleIdx < 0 || newStyleIdx >= kNumPenthouseStyles) return;
-    if (p.styleIdx == newStyleIdx && g_ActiveIplIdx == newStyleIdx) return;
 
     p.styleIdx = newStyleIdx;
     SaveData();
@@ -564,12 +632,12 @@ static void ApplyPenthouseStyle(int propIdx, int newStyleIdx) {
     }
 
     char msg[96];
-    std::snprintf(msg, sizeof(msg), "~b~Da doi phong cach: %s", kPenthouseStyleNames[newStyleIdx]);
+    std::snprintf(msg, sizeof(msg), "~b~Da doi phong cach IPL: %s", kPenthouseStyleNames[newStyleIdx]);
     ShowNotification(msg);
 }
 
 // ============================================================================
-// GARAGE 10 XE / 6 XE (GỐC SPA II, GIẢI PHÓNG ENTITY KHI RA)
+// GARAGE 10 / 6 XE (KHOI PHUC 100% MAU + DO + TURBO + XENON + KINH + MAM)
 // ============================================================================
 static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, float h) {
     if (!sc.used || sc.model == 0) return 0;
@@ -585,9 +653,20 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
 
     Vehicle v = VEHICLE::CREATE_VEHICLE(sc.model, x, y, z + 0.3f, h, FALSE, TRUE);
     if (v && ENTITY::DOES_ENTITY_EXIST(v)) {
+        VEHICLE::SET_VEHICLE_MOD_KIT(v, 0);
         VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v);
         VEHICLE::SET_VEHICLE_COLOURS(v, sc.primaryColor, sc.secondaryColor);
+        VEHICLE::SET_VEHICLE_EXTRA_COLOURS(v, sc.pearlColor, sc.wheelColor);
+        if (sc.windowTint >= 0) VEHICLE::SET_VEHICLE_WINDOW_TINT(v, sc.windowTint);
+        if (sc.wheelType >= 0)  VEHICLE::SET_VEHICLE_WHEEL_TYPE(v, sc.wheelType);
+        VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(v, sc.plateIndex);
         if (sc.plate[0] != '\0') VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT(v, (char*)sc.plate);
+
+        for (int m = 0; m < kNumVehicleModSlots; ++m) {
+            if (m == 18)      VEHICLE::TOGGLE_VEHICLE_MOD(v, 18, sc.turbo ? TRUE : FALSE);
+            else if (m == 22) VEHICLE::TOGGLE_VEHICLE_MOD(v, 22, sc.xenon ? TRUE : FALSE);
+            else if (sc.mods[m] >= 0) VEHICLE::SET_VEHICLE_MOD(v, m, sc.mods[m], FALSE);
+        }
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
     }
     STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(sc.model);
@@ -597,6 +676,10 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
 static void EnterGarage(int idx) {
     if (idx < 0 || idx >= kMaxProperties) return;
     Property& p = g_Props[idx];
+    if (p.garageCapacity <= 0) {
+        ShowNotification("~y~Can ho nay khong co Garage rieng.");
+        return;
+    }
     Ped ped = PLAYER::PLAYER_PED_ID();
 
     CloseMenu();
@@ -672,6 +755,7 @@ static void ExitGarage(int driveOutSlot) {
 
 static void StoreCurrentVehicle(int idx) {
     Property& p = g_Props[idx];
+    if (p.garageCapacity <= 0) return;
     Ped ped = PLAYER::PLAYER_PED_ID();
     if (!PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) return;
 
@@ -689,6 +773,16 @@ static void StoreCurrentVehicle(int idx) {
     sc.used = true;
     sc.model = ENTITY::GET_ENTITY_MODEL(veh);
     VEHICLE::GET_VEHICLE_COLOURS(veh, &sc.primaryColor, &sc.secondaryColor);
+    VEHICLE::GET_VEHICLE_EXTRA_COLOURS(veh, &sc.pearlColor, &sc.wheelColor);
+    sc.windowTint = VEHICLE::GET_VEHICLE_WINDOW_TINT(veh);
+    sc.wheelType  = VEHICLE::GET_VEHICLE_WHEEL_TYPE(veh);
+    sc.plateIndex = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(veh);
+    sc.turbo      = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 18) != FALSE);
+    sc.xenon      = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 22) != FALSE);
+    for (int m = 0; m < kNumVehicleModSlots; ++m) {
+        sc.mods[m] = VEHICLE::GET_VEHICLE_MOD(veh, m);
+    }
+
     const char* plate = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT(veh);
     if (plate) {
         std::strncpy(sc.plate, plate, 15);
@@ -706,7 +800,48 @@ static void StoreCurrentVehicle(int idx) {
 }
 
 // ============================================================================
-// MENU PHONG CÁCH DYNASTY 8 (VẼ TAY, KHÔNG DÙNG INMNativeUI)
+// GIUONG NGU (HOI MAU + TUA 6 GIO + GIAM STRESS)
+// ============================================================================
+static void SleepOnBed() {
+    Ped ped = PLAYER::PLAYER_PED_ID();
+    CAM::DO_SCREEN_FADE_OUT(600);
+    scriptWait(700);
+    int h = TIME::GET_CLOCK_HOURS();
+    TIME::SET_CLOCK_TIME((h + 6) % 24, TIME::GET_CLOCK_MINUTES(), 0);
+    ENTITY::SET_ENTITY_HEALTH(ped, ENTITY::GET_ENTITY_MAX_HEALTH(ped));
+    Chuong2::State().needs.stress = 0.0f;
+    g_Chuong2Save.Save(Chuong2::State());
+    scriptWait(400);
+    CAM::DO_SCREEN_FADE_IN(600);
+    ShowNotification("~g~Da nghi ngoi +6 gio — Day mau & het stress!");
+}
+
+// ============================================================================
+// TU DO GOC THEO NHAN VAT (MICHAEL / FRANKLIN / TREVOR)
+// ============================================================================
+static void CycleWardrobeSlot(Ped ped, int rowIdx, int dir) {
+    if (rowIdx < 0 || rowIdx >= 8) return;
+    const WardrobeSlot& ws = kWardrobeSlots[rowIdx];
+    if (ws.isProp) {
+        int maxProp = PED::GET_NUMBER_OF_PED_PROP_DRAWABLE_VARIATIONS(ped, ws.slotId);
+        if (maxProp <= 0) return;
+        int cur = PED::GET_PED_PROP_INDEX(ped, ws.slotId);
+        int next = cur + dir;
+        if (next < -1) next = maxProp - 1;
+        if (next >= maxProp) next = -1;
+        if (next == -1) PED::CLEAR_PED_PROP(ped, ws.slotId);
+        else            PED::SET_PED_PROP_INDEX(ped, ws.slotId, next, 0, TRUE);
+    } else {
+        int maxDraw = PED::GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS(ped, ws.slotId);
+        if (maxDraw <= 0) return;
+        int cur = PED::GET_PED_DRAWABLE_VARIATION(ped, ws.slotId);
+        int next = (cur + dir + maxDraw) % maxDraw;
+        PED::SET_PED_COMPONENT_VARIATION(ped, ws.slotId, next, 0, 0);
+    }
+}
+
+// ============================================================================
+// MENU DYNASTY 8 (ANH GOC) + MENU IPL + GARAGE + TU DO
 // ============================================================================
 static void DrawDynastyBanner(float bx, float by, float bw, const char* subtitle) {
     if (!g_BannerRequested) {
@@ -736,14 +871,46 @@ static void DrawMenuRow(float bx, float y, float bw, const char* label, bool sel
 }
 
 static void RenderMenu() {
-    if (g_MenuMode == MENU_NONE || g_SelectedIdx < 0 || g_SelectedIdx >= kMaxProperties) return;
+    if (g_MenuMode == MENU_NONE) return;
+    const float bx = 0.50f, by = 0.16f, bw = 0.40f;
+    const float rowStart = by + 0.118f;
+    const float rowStep  = 0.036f;
+
+    if (g_MenuMode == MENU_WARDROBE) {
+        Ped ped = PLAYER::PLAYER_PED_ID();
+        char title[64];
+        std::snprintf(title, sizeof(title), "Tu do (%s) - Trai/Phai de doi", GetCharName(GetCurrentCharIndex()));
+        DrawDynastyBanner(bx, by, bw, title);
+
+        const int totalRows = 10; // 8 khe + Mac dinh + Dong
+        for (int i = 0; i < 8; ++i) {
+            const WardrobeSlot& ws = kWardrobeSlots[i];
+            int cur = ws.isProp ? PED::GET_PED_PROP_INDEX(ped, ws.slotId)
+                                : PED::GET_PED_DRAWABLE_VARIATION(ped, ws.slotId);
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "<  %s (#%d)  >", ws.label, cur);
+            DrawMenuRow(bx, rowStart + i * rowStep, bw, buf, g_MenuCursor == i);
+        }
+        DrawMenuRow(bx, rowStart + 8 * rowStep, bw, "Trang phuc mac dinh", g_MenuCursor == 8);
+        DrawMenuRow(bx, rowStart + 9 * rowStep, bw, "Dong tu do", g_MenuCursor == 9);
+
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))    { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN))  { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (g_MenuCursor < 8 && CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_LEFT))  { CycleWardrobeSlot(ped, g_MenuCursor, -1); PlaySoundUI("NAV_LEFT_RIGHT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (g_MenuCursor < 8 && CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_RIGHT)) { CycleWardrobeSlot(ped, g_MenuCursor, +1); PlaySoundUI("NAV_LEFT_RIGHT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < 8) { CycleWardrobeSlot(ped, g_MenuCursor, +1); PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else if (g_MenuCursor == 8) { PED::SET_PED_DEFAULT_COMPONENT_VARIATION(ped); ShowNotification("~b~Da ve trang phuc mac dinh."); }
+            else CloseMenu();
+        }
+        return;
+    }
+
+    if (g_SelectedIdx < 0 || g_SelectedIdx >= kMaxProperties) return;
     Property& p = g_Props[g_SelectedIdx];
     int myChar = GetCurrentCharIndex();
     bool owned = (p.ownerChar == myChar);
-
-    const float bx = 0.50f, by = 0.16f, bw = 0.38f;
-    const float rowStart = by + 0.118f;
-    const float rowStep  = 0.036f;
 
     if (g_MenuMode == MENU_PROPERTY) {
         DrawDynastyBanner(bx, by, bw, p.name);
@@ -753,8 +920,10 @@ static void RenderMenu() {
             DrawMenuRow(bx, rowStart + 0 * rowStep, bw, buf, g_MenuCursor == 0);
             DrawMenuRow(bx, rowStart + 1 * rowStep, bw, "Dong menu", g_MenuCursor == 1);
 
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor + 1) % 2; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 2; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) {
+                g_MenuCursor = (g_MenuCursor + 1) % 2;
+                PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+            }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
                 if (g_MenuCursor == 0) {
@@ -764,7 +933,7 @@ static void RenderMenu() {
                         SaveData();
                         RefreshBlips();
                         PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
-                        ShowNotification("~g~Da mua thanh cong bat dong san!");
+                        ShowNotification(p.hasGateLock ? "~g~Da mua! Cong & garage da mo khoa." : "~g~Da mua thanh cong bat dong san!");
                     } else {
                         PlaySoundUI("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                         ShowNotification("~r~Khong du tien mua can ho nay!");
@@ -773,28 +942,38 @@ static void RenderMenu() {
                 CloseMenu();
             }
         } else {
-            int maxItems = p.supportsIpl ? 5 : 4;
-            int r = 0;
-            DrawMenuRow(bx, rowStart + (r++) * rowStep, bw, "Vao can ho", g_MenuCursor == 0);
-            DrawMenuRow(bx, rowStart + (r++) * rowStep, bw, p.garageCapacity == 6 ? "Vao Garage 6 xe" : "Vao Garage 10 xe", g_MenuCursor == 1);
-            if (p.supportsIpl) {
-                char st[64];
-                std::snprintf(st, sizeof(st), "Doi phong cach IPL (%s)", kPenthouseStyleNames[p.styleIdx]);
-                DrawMenuRow(bx, rowStart + (r++) * rowStep, bw, st, g_MenuCursor == 2);
-            }
-            char sell[64];
-            std::snprintf(sell, sizeof(sell), "Ban nha (+$%d)", p.price / 2);
-            DrawMenuRow(bx, rowStart + (r++) * rowStep, bw, sell, g_MenuCursor == (p.supportsIpl ? 3 : 2));
-            DrawMenuRow(bx, rowStart + (r++) * rowStep, bw, "Dong menu", g_MenuCursor == (maxItems - 1));
+            // So dong tuy theo tinh nang can ho
+            const char* labels[5];
+            int actions[5]; // 0=Enter, 1=Garage, 2=IPL, 3=Sell, 4=Close
+            int count = 0;
 
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + maxItems) % maxItems; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % maxItems; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            if (p.useElevator) { labels[count] = "Vao can ho (thang may)"; actions[count++] = 0; }
+            if (p.garageCapacity > 0) {
+                labels[count] = (p.garageCapacity == 6) ? "Vao Garage 6 xe" : "Vao Garage 10 xe";
+                actions[count++] = 1;
+            }
+            static char styleRow[64];
+            if (p.supportsIpl) {
+                std::snprintf(styleRow, sizeof(styleRow), "Doi phong cach IPL (%s)", kPenthouseStyleNames[p.styleIdx]);
+                labels[count] = styleRow;
+                actions[count++] = 2;
+            }
+            static char sellRow[64];
+            std::snprintf(sellRow, sizeof(sellRow), "Ban nha (+$%d)", p.price / 2);
+            labels[count] = sellRow; actions[count++] = 3;
+            labels[count] = "Dong menu"; actions[count++] = 4;
+
+            for (int i = 0; i < count; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, labels[i], g_MenuCursor == i);
+
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + count) % count; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % count; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-                if (g_MenuCursor == 0) EnterApartment(g_SelectedIdx);
-                else if (g_MenuCursor == 1) EnterGarage(g_SelectedIdx);
-                else if (p.supportsIpl && g_MenuCursor == 2) { g_MenuMode = MENU_STYLE; g_MenuCursor = p.styleIdx; }
-                else if (g_MenuCursor == (p.supportsIpl ? 3 : 2)) {
+                int act = actions[g_MenuCursor];
+                if (act == 0) EnterApartment(g_SelectedIdx);
+                else if (act == 1) EnterGarage(g_SelectedIdx);
+                else if (act == 2) { g_MenuMode = MENU_STYLE; g_MenuCursor = p.styleIdx; }
+                else if (act == 3) {
                     AddCharCash(myChar, p.price / 2);
                     p.ownerChar = -1;
                     SaveData();
@@ -806,7 +985,7 @@ static void RenderMenu() {
             }
         }
     } else if (g_MenuMode == MENU_STYLE) {
-        DrawDynastyBanner(bx, by, bw, "Chon phong cach IPL");
+        DrawDynastyBanner(bx, by, bw, "Chon phong cach IPL (8 kieu)");
         for (int i = 0; i < kNumPenthouseStyles; ++i) {
             char row[64];
             std::snprintf(row, sizeof(row), "%s%s", kPenthouseStyleNames[i], i == p.styleIdx ? "  [DANG DUNG]" : "");
@@ -841,18 +1020,30 @@ static void RenderMenu() {
     }
 }
 
+static Chuong2::SitPose MapSeatType(Chuong2::SeatType t) {
+    switch (t) {
+        case Chuong2::SeatType::Armchair:     return Chuong2::SitPose::Armchair;
+        case Chuong2::SeatType::Bar:          return Chuong2::SitPose::Bar;
+        case Chuong2::SeatType::ChairDrink:   return Chuong2::SitPose::ChairDrink;
+        case Chuong2::SeatType::SunbatheBack: return Chuong2::SitPose::SunbatheBack;
+        default:                              return Chuong2::SitPose::Bench;
+    }
+}
+
 // ============================================================================
-// VÒNG LẶP CHÍNH
+// VONG LAP CHINH
 // ============================================================================
 void ScriptMain() {
+    InitPropertiesFromApartments();
     LoadData();
-    RefreshBlips();
-    ShowNotification("~g~SPA II iOS (Dynasty 8) da san sang!");
-// [CHUONG 2 - PHASE 0] Nap file save thong nhat GTAV_Chuong2_Save.ini
     g_Chuong2Save = Chuong2::SaveSystem(ResolveChuong2SavePath());
     g_Chuong2Save.Load(Chuong2::State());
     g_Chuong2Apts.RegisterZones(g_Chuong2Streamer);
     Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(GetCurrentCharIndex());
+    SyncOwnershipToChuong2();
+    RefreshBlips();
+    ShowNotification("~g~Chuong 2: 5 can ho moi & SPA II da san sang!");
+
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
 
@@ -865,31 +1056,18 @@ void ScriptMain() {
         }
 
         DWORD now = GAMEPLAY::GET_GAME_TIMER();
-        // [CHUONG 2 - PHASE 0] Tick streaming thua (300ms) & dong bo trang thai chung
         g_Chuong2Streamer.Tick(Chuong2::State());
-        // [CHUONG 2 - PHASE 1] Diem tuong tac & menu Sinh hoat
-        const int activeApt = g_Chuong2Apts.FindActiveApartmentIndex();
-        if (activeApt >= 0 && g_MenuMode == MENU_NONE && !g_Chuong2Lifestyle.IsMenuOpen()) {
-            const auto* apt = g_Chuong2Apts.Get(activeApt);
-            if (apt) {
-                Chuong2::UiInput::DrawMarkerDot(apt->chillSpot.x, apt->chillSpot.y, apt->chillSpot.z, 80, 180, 255, 140);
-                if (Chuong2::UiInput::IsPlayerNear(apt->chillSpot.x, apt->chillSpot.y, apt->chillSpot.z, 2.2f)) {
-                    ShowHelp("~INPUT_CONTEXT~ Mo menu Sinh hoat (ngoi / ca phe / whisky / can sa)");
-                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                        g_Chuong2Lifestyle.ToggleMenu(Chuong2::State());
-                    }
-                }
-            }
-        }
         g_Chuong2Lifestyle.Tick(Chuong2::State(), g_Chuong2Save);
         Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE) || g_Chuong2Lifestyle.IsMenuOpen();
         Chuong2::State().inputLocked = (g_MenuMode != MENU_NONE);
+
         if (now - lastSlowTick >= 1000) {
             lastSlowTick = now;
             int curChar = GetCurrentCharIndex();
             if (curChar != lastChar) {
                 lastChar = curChar;
                 Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(curChar);
+                SyncOwnershipToChuong2();
                 RefreshBlips();
             }
         }
@@ -902,35 +1080,9 @@ void ScriptMain() {
         Ped ped = PLAYER::PLAYER_PED_ID();
         Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
         int myChar = GetCurrentCharIndex();
+        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
 
-        // 1. BÊN TRONG CĂN HỘ
-        if (g_InApartment && g_CurrentPropIdx >= 0) {
-            Property& p = g_Props[g_CurrentPropIdx];
-
-            DrawSafeMarker(p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z, 70, 180, 255, 165);
-            if (DistSq(pos.x, pos.y, pos.z, p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z) < 4.5f) {
-                ShowHelp("Bam ~INPUT_CONTEXT~ de ra ngoai");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { ExitApartment(); continue; }
-            }
-
-            DrawSafeMarker(p.wardrobePos.x, p.wardrobePos.y, p.wardrobePos.z, 255, 220, 90, 155, 0.95f);
-            if (DistSq(pos.x, pos.y, pos.z, p.wardrobePos.x, p.wardrobePos.y, p.wardrobePos.z) < 4.0f) {
-                ShowHelp(p.supportsIpl ? "Bam ~INPUT_CONTEXT~ de thay do / doi phong cach" : "Bam ~INPUT_CONTEXT~ de thay trang phuc");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                    g_OutfitIdx = (g_OutfitIdx + 1) % 3;
-                    if (g_OutfitIdx == 0) PED::SET_PED_DEFAULT_COMPONENT_VARIATION(ped);
-                    else {
-                        PED::SET_PED_COMPONENT_VARIATION(ped, 11, g_OutfitIdx, 0, 0);
-                        PED::SET_PED_COMPONENT_VARIATION(ped, 4,  g_OutfitIdx, 0, 0);
-                    }
-                    PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-                    ShowNotification("~b~Da thay trang phuc.");
-                }
-            }
-            continue;
-        }
-
-        // 2. BÊN TRONG GARAGE
+        // 1. BEN TRONG GARAGE
         if (g_InGarage && g_CurrentPropIdx >= 0) {
             Property& p = g_Props[g_CurrentPropIdx];
             bool isSix = (p.garageCapacity == 6);
@@ -954,7 +1106,7 @@ void ScriptMain() {
                 }
             }
 
-            if (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) {
+            if (inVeh) {
                 Vehicle cur = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
                 ShowHelp("Bam ~INPUT_CONTEXT~ de lai xe ra duong");
                 if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
@@ -969,18 +1121,31 @@ void ScriptMain() {
             continue;
         }
 
-        // 3. BÊN NGOÀI THẾ GIỚI
-        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
+        // 2. BEN NGOAI & BEN TRONG 5 CAN HO MOI (CHUNG CHO CA MLO MO & THANG MAY)
         for (int i = 0; i < kMaxProperties; ++i) {
             Property& p = g_Props[i];
+            const bool owned = (p.ownerChar == myChar);
 
+            // (A) Khoa cong khi CHUA MUA (chi ap dung cho #2 Malibu, #3 vbh, #4 Villa 6086)
+            if (p.hasGateLock && !owned) {
+                float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
+                if (dGate < (p.lockZoneRadius * p.lockZoneRadius)) {
+                    ShowHelp("~y~Cong dang khoa. Mua nha tai bang/diem truoc cong!");
+                }
+                // Day nhe neu co vuot qua nguong trong san truoc khi mua
+                float dIn = DistSq(pos.x, pos.y, pos.z, p.aptInPos.x, p.aptInPos.y, p.aptInPos.z);
+                if (!inVeh && dIn < 22.0f * 22.0f && std::fabs(pos.z - p.aptInPos.z) < 8.0f) {
+                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z + 0.35f, FALSE, FALSE, FALSE);
+                    ShowNotification("~y~Hay mua nha truoc khi vao ben trong!");
+                }
+            }
+
+            // (B) Diem mua nha / cua vao ngoai duong
             float dDoor = DistSq(pos.x, pos.y, pos.z, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
             if (dDoor < 225.0f) {
                 DrawSafeMarker(p.buildInPos.x, p.buildInPos.y, p.buildInPos.z,
-                               p.ownerChar == myChar ? 60 : 80,
-                               p.ownerChar == myChar ? 220 : 165,
-                               p.ownerChar == myChar ? 120 : 255, 155);
-                if (dDoor < 5.0f && !inVeh) {
+                               owned ? 60 : 80, owned ? 220 : 165, owned ? 120 : 255, 155);
+                if (dDoor < 6.25f && !inVeh) {
                     ShowHelp("Bam ~INPUT_CONTEXT~ de mo Dynasty 8");
                     if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
                         if (p.ownerChar != -1 && p.ownerChar != myChar) {
@@ -996,7 +1161,25 @@ void ScriptMain() {
                 }
             }
 
-            if (p.ownerChar == myChar && inVeh) {
+            // (C) Cua ra thang may (chi danh cho #1 dp_remake & #5 Del Perro Studio)
+            if (p.useElevator && owned && !inVeh) {
+                float dElev = DistSq(pos.x, pos.y, pos.z, p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z);
+                if (dElev < 100.0f) {
+                    DrawSafeMarker(p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z, 70, 180, 255, 165);
+                    if (dElev < 5.0f) {
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de xuong duong (Thang may)");
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                            g_InApartment = true;
+                            g_CurrentPropIdx = i;
+                            ExitApartment();
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // (D) Cat xe vao Garage (khi da mua)
+            if (owned && p.garageCapacity > 0 && inVeh) {
                 float dGar = DistSq(pos.x, pos.y, pos.z, p.garInPos.x, p.garInPos.y, p.garInPos.z);
                 if (dGar < 225.0f) {
                     DrawSafeMarker(p.garInPos.x, p.garInPos.y, p.garInPos.z, 255, 200, 50, 155, 1.4f);
@@ -1007,6 +1190,56 @@ void ScriptMain() {
                             break;
                         }
                     }
+                }
+            }
+
+            // (E) Tu do goc theo nhan vat (5 can deu co)
+            if (!inVeh && owned) {
+                float dWard = DistSq(pos.x, pos.y, pos.z, p.wardrobePos.x, p.wardrobePos.y, p.wardrobePos.z);
+                if (dWard < 100.0f) {
+                    DrawSafeMarker(p.wardrobePos.x, p.wardrobePos.y, p.wardrobePos.z, 255, 220, 90, 155, 0.90f);
+                    if (dWard < 3.6f) {
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de mo Tu do goc");
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                            g_SelectedIdx = i;
+                            g_MenuCursor = 0;
+                            g_MenuMode = MENU_WARDROBE;
+                            PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // (F) Giuong ngu (4 can co giuong)
+            if (!inVeh && owned && p.hasBed) {
+                float dBed = DistSq(pos.x, pos.y, pos.z, p.bedPos.x, p.bedPos.y, p.bedPos.z);
+                if (dBed < 64.0f) {
+                    DrawSafeMarker(p.bedPos.x, p.bedPos.y, p.bedPos.z, 180, 140, 255, 140, 0.85f);
+                    if (dBed < 3.6f) {
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de ngu / nghi ngoi (+6 gio)");
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                            SleepOnBed();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. 24 DIEM NGOI RIENG BIET (minDist, khong dinh ghe, co chill cam)
+        if (!inVeh && !g_Chuong2Lifestyle.IsMenuOpen() && !g_Chuong2Lifestyle.IsSitting()) {
+            const Chuong2::SeatSpot* seat = g_Chuong2Apts.FindClosestSeat(pos.x, pos.y, pos.z);
+            if (seat) {
+                char msg[96];
+                std::snprintf(msg, sizeof(msg), "Bam ~INPUT_CONTEXT~ de ngoi: %s", seat->label);
+                ShowHelp(msg);
+                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                    g_Chuong2Lifestyle.StartSeatSpot(
+                        Chuong2::State(),
+                        seat->x, seat->y, seat->z, seat->zOffset, seat->heading,
+                        MapSeatType(seat->type)
+                    );
                 }
             }
         }
