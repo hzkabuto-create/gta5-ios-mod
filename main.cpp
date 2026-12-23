@@ -45,7 +45,8 @@
 static const int kMaxProperties      = Chuong2::kNumApartments; // 5 can moi
 static const int kMaxCarsPerGarage   = 10;
 static const int kNumPenthouseStyles = Chuong2::kNumPenthouseIplStyles; // 8 style IPL
-static const int kNumVehicleModSlots = 49; // 0..48 (bao gom engine/brake/spoiler/wheels...)
+static const int kNumVehicleModSlots = 49; // 0..48
+static const int kMaxMails           = 32;
 
 // Banner goc cua game (Dynasty 8)
 static char kDynastyBannerDict[] = "shopui_title_dynasty8";
@@ -59,6 +60,30 @@ static const char* const kPenthouseStyleNames[kNumPenthouseStyles] = {
     "Modern", "Moody", "Vibrant", "Sharp",
     "Monochrome", "Seductive", "Regal", "Aqua"
 };
+
+// Danh sach model cong sat / cua gara pho bien de khoa vat ly khi chua mua nha
+static const char* const kGatePropNames[] = {
+    "prop_lrggate_01_l",
+    "prop_lrggate_01_r",
+    "prop_lrggate_02",
+    "prop_lrggate_03a",
+    "prop_lrggate_03b",
+    "prop_gate_airport_01",
+    "prop_facgate_07b",
+    "prop_fnclink_02gate6_l",
+    "prop_fnclink_02gate6_r",
+    "prop_sec_gate_01c",
+    "prop_ch2_09c_garage_door",
+    "prop_com_gar_door_01",
+    "v_ilev_fh_frontdoor",
+    "v_ilev_mm_doorm_l",
+    "v_ilev_mm_doorm_r",
+    "prop_ld_garaged_01",
+    "prop_gate_cult_01_l",
+    "prop_gate_cult_01_r",
+    "hei_prop_hei_securitypanel"
+};
+static const int kNumGatePropNames = (int)(sizeof(kGatePropNames) / sizeof(kGatePropNames[0]));
 
 // ============================================================================
 // TOA DO GARAGE GOC TRICH TU SPA II (10 XE & 6 XE)
@@ -99,7 +124,7 @@ static const SlotCoord kSixCarSlots[6] = {
 };
 
 // ============================================================================
-// CAU TRUC XE (LUU DAY DU MAU + DO + TURBO + XENON + KINH + MAM)
+// CAU TRUC XE V3 (MAU + RGB + NEON + KHOI LOP + LIVERY + CUSTOM WHEEL + 49 MOD)
 // ============================================================================
 struct SavedCar {
     bool used;
@@ -108,8 +133,18 @@ struct SavedCar {
     int  secondaryColor;
     int  pearlColor;
     int  wheelColor;
+    bool hasCustomPrimary;
+    int  cpR, cpG, cpB;
+    bool hasCustomSecondary;
+    int  csR, csG, csB;
+    bool tyreSmokeEnabled;
+    int  tsR, tsG, tsB;
+    bool neonEnabled[4]; // 0=left,1=right,2=front,3=back
+    int  nR, nG, nB;
     int  windowTint;
     int  wheelType;
+    bool customWheels;
+    int  livery;
     int  plateIndex;
     bool turbo;
     bool xenon;
@@ -117,13 +152,28 @@ struct SavedCar {
     char plate[16];
 };
 
+// ============================================================================
+// HOP DONG EMAIL DYNASTY 8 (XEM LAI TRONG HOP THU DIEN THOAI)
+// ============================================================================
+struct MailEntry {
+    bool used;
+    bool isPurchase;       // true = MUA, false = BAN
+    int  contractSeq;      // So thu tu hop dong (D8-XXXX)
+    int  amount;           // Gia tri giao dich ($)
+    char ownerName[24];    // Michael / Franklin / Trevor
+    char propName[64];     // Ten can nha
+    char location[80];     // Vi tri / khu vuc (LA-inspired)
+    char timestamp[32];    // HH:MM DD/MM/YYYY
+};
+
 struct Property {
     int         id;
     const char* name;
+    const char* location;
     int         price;
     int         garageCapacity; // 0 = khong garage, 6 / 10 xe
     bool        useElevator;    // true = dich chuyen thang may
-    bool        hasGateLock;    // true = khoa cong truoc khi mua
+    bool        hasGateLock;    // true = khoa vat ly cong & chan xe/nguoi truoc khi mua
     bool        hasBed;
     bool        supportsIpl;
 
@@ -137,14 +187,30 @@ struct Property {
     Vec3f wardrobePos; float wardrobeH;
     Vec3f bedPos;
     float lockZoneRadius;
+    float blockRadius;
 
     int      ownerChar; // -1 = chua mua, 0 = Michael, 1 = Franklin, 2 = Trevor
     int      styleIdx;  // 0..7
+    bool     lastGateLocked;
     Blip     blip;
     SavedCar cars[kMaxCarsPerGarage];
 };
 
-static Property g_Props[kMaxProperties] = {};
+static Property  g_Props[kMaxProperties] = {};
+static MailEntry g_Mails[kMaxMails] = {};
+static int       g_MailCount = 0;
+static int       g_NextContractSeq = 1;
+static int       g_SelectedMailIdx = 0;
+
+static void ResetSavedCar(SavedCar& sc) {
+    std::memset(&sc, 0, sizeof(SavedCar));
+    sc.windowTint = -1;
+    sc.wheelType  = -1;
+    sc.livery     = -1;
+    sc.tsR = 255; sc.tsG = 255; sc.tsB = 255;
+    sc.nR  = 255; sc.nG  = 255; sc.nB  = 255;
+    for (int m = 0; m < kNumVehicleModSlots; ++m) sc.mods[m] = -1;
+}
 
 static void InitPropertiesFromApartments() {
     for (int i = 0; i < kMaxProperties; ++i) {
@@ -152,6 +218,7 @@ static void InitPropertiesFromApartments() {
         Property& p = g_Props[i];
         p.id             = a.spaId;
         p.name           = a.name;
+        p.location       = a.location;
         p.price          = a.price;
         p.garageCapacity = a.garageCapacity;
         p.useElevator    = a.useElevator;
@@ -172,12 +239,13 @@ static void InitPropertiesFromApartments() {
         p.wardrobeH      = 0.0f;
         p.bedPos         = { a.bedPos.x, a.bedPos.y, a.bedPos.z };
         p.lockZoneRadius = a.lockZoneRadius;
+        p.blockRadius    = a.blockRadius;
         p.ownerChar      = -1;
         p.styleIdx       = a.defaultIplStyle;
+        p.lastGateLocked = false;
         p.blip           = 0;
         for (int s = 0; s < kMaxCarsPerGarage; ++s) {
-            p.cars[s].used = false;
-            for (int m = 0; m < kNumVehicleModSlots; ++m) p.cars[s].mods[m] = -1;
+            ResetSavedCar(p.cars[s]);
         }
     }
 }
@@ -186,11 +254,13 @@ static void InitPropertiesFromApartments() {
 // TRANG THAI RUNTIME
 // ============================================================================
 enum MenuMode {
-    MENU_NONE = 0,
-    MENU_PROPERTY = 1,
-    MENU_STYLE = 2,
+    MENU_NONE        = 0,
+    MENU_PROPERTY    = 1,
+    MENU_STYLE       = 2,
     MENU_GARAGE_MGMT = 3,
-    MENU_WARDROBE = 4,
+    MENU_WARDROBE    = 4,
+    MENU_MAILBOX     = 5,
+    MENU_MAIL_DETAIL = 6,
 };
 
 struct WardrobeSlot {
@@ -244,7 +314,7 @@ static float DistSq(float x1, float y1, float z1, float x2, float y2, float z2) 
     return dx * dx + dy * dy + dz * dz;
 }
 
-static void SanitizePlate(char* s) {
+static void SanitizeCsvField(char* s) {
     for (; *s; ++s) {
         if (*s == ',' || *s == '\n' || *s == '\r' || *s == ';' || *s == '|') *s = ' ';
     }
@@ -253,6 +323,20 @@ static void SanitizePlate(char* s) {
 static void ShowNotification(const char* msg) {
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)msg);
+    UI::_DRAW_NOTIFICATION(FALSE, TRUE);
+}
+
+static void ShowPhoneEmailToast(const char* sender, const char* subject, const char* body) {
+    UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
+    UI::_ADD_TEXT_COMPONENT_STRING((char*)body);
+    UI::_SET_NOTIFICATION_MESSAGE(
+        (char*)"CHAR_DEFAULT",
+        (char*)"CHAR_DEFAULT",
+        TRUE,
+        4, // Icon tin nhan / email
+        (char*)sender,
+        (char*)subject
+    );
     UI::_DRAW_NOTIFICATION(FALSE, TRUE);
 }
 
@@ -304,9 +388,9 @@ static int GetCurrentCharIndex() {
 }
 
 static const char* GetCharName(int charIdx) {
-    if (charIdx == 0) return "Michael";
-    if (charIdx == 2) return "Trevor";
-    return "Franklin";
+    if (charIdx == 0) return "Michael De Santa";
+    if (charIdx == 2) return "Trevor Philips";
+    return "Franklin Clinton";
 }
 
 static Hash GetCashStatHash(int charIdx) {
@@ -355,7 +439,139 @@ static void SyncOwnershipToChuong2() {
 }
 
 // ============================================================================
-// LUU / TAI FILE SAVE V2 (LUU DAY DU MAU + DO XE, TUONG THICH NGUOC V1)
+// HE THONG EMAIL HOP DONG DYNASTY 8 (LUU / TAI / GUI THONG BAO)
+// ============================================================================
+static FILE* OpenMailboxFile(const char* mode) {
+    const char* home = std::getenv("HOME");
+    if (home && home[0] != '\0') {
+        char p[512];
+        std::snprintf(p, sizeof(p), "%s/Documents/Dynasty8_Inbox.txt", home);
+        FILE* f = std::fopen(p, mode);
+        if (f) return f;
+    }
+    FILE* f = std::fopen("scripts/Dynasty8_Inbox.txt", mode);
+    if (f) return f;
+    return std::fopen("Dynasty8_Inbox.txt", mode);
+}
+
+static void SaveMailbox() {
+    FILE* f = OpenMailboxFile("w");
+    if (!f) return;
+    std::fprintf(f, "D8MAIL_V1 %d %d\n", g_MailCount, g_NextContractSeq);
+    for (int i = 0; i < g_MailCount; ++i) {
+        if (!g_Mails[i].used) continue;
+        MailEntry m = g_Mails[i];
+        SanitizeCsvField(m.ownerName);
+        SanitizeCsvField(m.propName);
+        SanitizeCsvField(m.location);
+        SanitizeCsvField(m.timestamp);
+        std::fprintf(f, "M,%d,%d,%d,%s,%s,%s,%s\n",
+                     m.isPurchase ? 1 : 0,
+                     m.contractSeq,
+                     m.amount,
+                     m.ownerName,
+                     m.propName,
+                     m.location,
+                     m.timestamp);
+    }
+    std::fclose(f);
+}
+
+static void LoadMailbox() {
+    FILE* f = OpenMailboxFile("r");
+    if (!f) return;
+    g_MailCount = 0;
+    g_NextContractSeq = 1;
+    char line[512];
+    while (std::fgets(line, sizeof(line), f)) {
+        if (std::strncmp(line, "D8MAIL_V1 ", 10) == 0) {
+            int cnt = 0, nextSeq = 1;
+            if (std::sscanf(line + 10, "%d %d", &cnt, &nextSeq) == 2 && nextSeq > 0) {
+                g_NextContractSeq = nextSeq;
+            }
+        } else if (line[0] == 'M' && line[1] == ',' && g_MailCount < kMaxMails) {
+            int isBuy = 1, seq = 1, amount = 0;
+            char owner[24] = {}, pname[64] = {}, loc[80] = {}, ts[32] = {};
+            if (std::sscanf(line, "M,%d,%d,%d,%23[^,],%63[^,],%79[^,],%31[^\r\n]",
+                            &isBuy, &seq, &amount, owner, pname, loc, ts) == 7) {
+                MailEntry& m = g_Mails[g_MailCount++];
+                m.used = true;
+                m.isPurchase = (isBuy != 0);
+                m.contractSeq = seq;
+                m.amount = amount;
+                std::strncpy(m.ownerName, owner, 23); m.ownerName[23] = '\0';
+                std::strncpy(m.propName,  pname, 63); m.propName[63]  = '\0';
+                std::strncpy(m.location,  loc,   79); m.location[79]  = '\0';
+                std::strncpy(m.timestamp, ts,    31); m.timestamp[31] = '\0';
+                if (seq >= g_NextContractSeq) g_NextContractSeq = seq + 1;
+            }
+        }
+    }
+    std::fclose(f);
+}
+
+static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurchase, int amount) {
+    // Day mail moi nhat len dau mang
+    int limit = (g_MailCount < kMaxMails) ? g_MailCount : (kMaxMails - 1);
+    for (int i = limit; i > 0; --i) {
+        g_Mails[i] = g_Mails[i - 1];
+    }
+    if (g_MailCount < kMaxMails) ++g_MailCount;
+
+    MailEntry& m = g_Mails[0];
+    std::memset(&m, 0, sizeof(MailEntry));
+    m.used = true;
+    m.isPurchase = isPurchase;
+    m.contractSeq = g_NextContractSeq++;
+    m.amount = amount;
+    std::strncpy(m.ownerName, GetCharName(charIdx), 23); m.ownerName[23] = '\0';
+    std::strncpy(m.propName,  p.name, 63);               m.propName[63]  = '\0';
+    std::strncpy(m.location,  p.location, 79);           m.location[79]  = '\0';
+
+    int hh = TIME::GET_CLOCK_HOURS();
+    int mm = TIME::GET_CLOCK_MINUTES();
+    int dd = TIME::GET_CLOCK_DAY_OF_MONTH();
+    int mo = TIME::GET_CLOCK_MONTH() + 1;
+    int yr = TIME::GET_CLOCK_YEAR();
+    if (yr < 2000) yr = 2026;
+    std::snprintf(m.timestamp, sizeof(m.timestamp), "%02d:%02d %02d/%02d/%04d", hh, mm, dd, mo, yr);
+
+    SaveMailbox();
+
+    // Hien thong bao kieu email den trong dien thoai
+    char subject[96];
+    char body[200];
+    if (isPurchase) {
+        std::snprintf(subject, sizeof(subject), "Hop dong mua #D8-%04d", m.contractSeq);
+        std::snprintf(body, sizeof(body),
+                      "Ban da so huu thanh cong ~g~%s~s~.\nChu moi: %s | Gia tri: $%d\nXem chi tiet trong Hop thu Dynasty 8.",
+                      m.propName, m.ownerName, m.amount);
+    } else {
+        std::snprintf(subject, sizeof(subject), "Xac nhan ban #D8-%04d", m.contractSeq);
+        std::snprintf(body, sizeof(body),
+                      "Da chuyen nhuong ~y~%s~s~.\nBen ban: %s | Nhan ve: +$%d\nXem chi tiet trong Hop thu Dynasty 8.",
+                      m.propName, m.ownerName, m.amount);
+    }
+    PlaySoundUI("Text_Arrive_Tone", "Phone_SoundSet_Default");
+    ShowPhoneEmailToast("Dynasty 8 Real Estate", subject, body);
+}
+
+// ============================================================================
+// KHOA VAT LY CONG / CUA GARA KHI CHUA MUA NHA (SUA LOI #2)
+// ============================================================================
+static void LockNearbyGateProps(const Vec3f& pos, float radius, bool locked) {
+    for (int k = 0; k < kNumGatePropNames; ++k) {
+        Hash h = GAMEPLAY::GET_HASH_KEY((char*)kGatePropNames[k]);
+        Object obj = OBJECT::GET_CLOSEST_OBJECT_OF_TYPE(pos.x, pos.y, pos.z, radius, h, FALSE, FALSE, FALSE);
+        if (obj && ENTITY::DOES_ENTITY_EXIST(obj)) {
+            ENTITY::FREEZE_ENTITY_POSITION(obj, locked ? TRUE : FALSE);
+        }
+    }
+}
+
+// ============================================================================
+// LUU / TAI FILE SAVE V3 (DAY DU MAU RGB, NEON, KHOI LOP, LIVERY, 49 MOD)
+// Tuong thich nguoc V2 va V1
 // ============================================================================
 static FILE* OpenSaveFile(const char* mode) {
     const char* home = std::getenv("HOME");
@@ -373,7 +589,7 @@ static FILE* OpenSaveFile(const char* mode) {
 static void SaveData() {
     FILE* f = OpenSaveFile("w");
     if (!f) return;
-    std::fprintf(f, "SPAII_IOS_V2 %d\n", kMaxProperties);
+    std::fprintf(f, "SPAII_IOS_V3 %d\n", kMaxProperties);
     for (int i = 0; i < kMaxProperties; ++i) {
         Property& p = g_Props[i];
         std::fprintf(f, "P,%d,%d,%d\n", i, p.ownerChar, p.styleIdx);
@@ -383,14 +599,20 @@ static void SaveData() {
             char plate[16];
             std::strncpy(plate, sc.plate, 15);
             plate[15] = '\0';
-            SanitizePlate(plate);
-            std::fprintf(f, "V2,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
-                         i, s, (unsigned int)sc.model,
-                         sc.primaryColor, sc.secondaryColor,
-                         sc.pearlColor, sc.wheelColor,
-                         sc.windowTint, sc.wheelType, sc.plateIndex,
-                         sc.turbo ? 1 : 0, sc.xenon ? 1 : 0,
-                         plate[0] ? plate : "NONE");
+            SanitizeCsvField(plate);
+            std::fprintf(f,
+                "V3,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
+                i, s, (unsigned int)sc.model,
+                sc.primaryColor, sc.secondaryColor, sc.pearlColor, sc.wheelColor,
+                sc.hasCustomPrimary ? 1 : 0, sc.cpR, sc.cpG, sc.cpB,
+                sc.hasCustomSecondary ? 1 : 0, sc.csR, sc.csG, sc.csB,
+                sc.tyreSmokeEnabled ? 1 : 0, sc.tsR, sc.tsG, sc.tsB,
+                sc.neonEnabled[0] ? 1 : 0, sc.neonEnabled[1] ? 1 : 0,
+                sc.neonEnabled[2] ? 1 : 0, sc.neonEnabled[3] ? 1 : 0,
+                sc.nR, sc.nG, sc.nB,
+                sc.windowTint, sc.wheelType, sc.customWheels ? 1 : 0,
+                sc.livery, sc.plateIndex, sc.turbo ? 1 : 0, sc.xenon ? 1 : 0,
+                plate[0] ? plate : "NONE");
             for (int m = 0; m < kNumVehicleModSlots; ++m) {
                 std::fprintf(f, ",%d", sc.mods[m]);
             }
@@ -404,7 +626,7 @@ static void SaveData() {
 static void LoadData() {
     FILE* f = OpenSaveFile("r");
     if (!f) return;
-    char line[1024];
+    char line[1536];
     while (std::fgets(line, sizeof(line), f)) {
         if (line[0] == 'P' && line[1] == ',') {
             int i = -1, owner = -1, style = 0;
@@ -412,6 +634,54 @@ static void LoadData() {
                 i >= 0 && i < kMaxProperties) {
                 g_Props[i].ownerChar = owner;
                 if (style >= 0 && style < kNumPenthouseStyles) g_Props[i].styleIdx = style;
+            }
+        } else if (std::strncmp(line, "V3,", 3) == 0) {
+            int ti = 0, ts = 0;
+            unsigned int model = 0;
+            if (std::sscanf(line, "V3,%d,%d,%u", &ti, &ts, &model) != 3) continue;
+            char* tok = std::strtok(line + 3, ",\r\n");
+            int vals[33] = {};
+            int idx = 0;
+            while (tok && idx < 33) {
+                vals[idx++] = std::atoi(tok);
+                tok = std::strtok(nullptr, ",\r\n");
+            }
+            if (idx < 33) continue;
+            if (ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
+            SavedCar& sc = g_Props[ti].cars[ts];
+            ResetSavedCar(sc);
+            sc.used               = true;
+            sc.model              = (Hash)model;
+            sc.primaryColor       = vals[3];
+            sc.secondaryColor     = vals[4];
+            sc.pearlColor         = vals[5];
+            sc.wheelColor         = vals[6];
+            sc.hasCustomPrimary   = (vals[7] != 0);
+            sc.cpR = vals[8]; sc.cpG = vals[9]; sc.cpB = vals[10];
+            sc.hasCustomSecondary = (vals[11] != 0);
+            sc.csR = vals[12]; sc.csG = vals[13]; sc.csB = vals[14];
+            sc.tyreSmokeEnabled   = (vals[15] != 0);
+            sc.tsR = vals[16]; sc.tsG = vals[17]; sc.tsB = vals[18];
+            sc.neonEnabled[0]     = (vals[19] != 0);
+            sc.neonEnabled[1]     = (vals[20] != 0);
+            sc.neonEnabled[2]     = (vals[21] != 0);
+            sc.neonEnabled[3]     = (vals[22] != 0);
+            sc.nR = vals[23]; sc.nG = vals[24]; sc.nB = vals[25];
+            sc.windowTint         = vals[26];
+            sc.wheelType          = vals[27];
+            sc.customWheels       = (vals[28] != 0);
+            sc.livery             = vals[29];
+            sc.plateIndex         = vals[30];
+            sc.turbo              = (vals[31] != 0);
+            sc.xenon              = (vals[32] != 0);
+            if (tok) {
+                if (std::strcmp(tok, "NONE") == 0) sc.plate[0] = '\0';
+                else { std::strncpy(sc.plate, tok, 15); sc.plate[15] = '\0'; }
+                tok = std::strtok(nullptr, ",\r\n");
+            }
+            for (int m = 0; m < kNumVehicleModSlots; ++m) {
+                if (tok) { sc.mods[m] = std::atoi(tok); tok = std::strtok(nullptr, ",\r\n"); }
+                else sc.mods[m] = -1;
             }
         } else if (std::strncmp(line, "V2,", 3) == 0) {
             int ti = 0, ts = 0;
@@ -425,9 +695,9 @@ static void LoadData() {
                 tok = std::strtok(nullptr, ",\r\n");
             }
             if (idx < 12) continue;
-            int i = ti, s = ts;
-            if (i < 0 || i >= kMaxProperties || s < 0 || s >= kMaxCarsPerGarage || model == 0) continue;
-            SavedCar& sc = g_Props[i].cars[s];
+            if (ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
+            SavedCar& sc = g_Props[ti].cars[ts];
+            ResetSavedCar(sc);
             sc.used           = true;
             sc.model          = (Hash)model;
             sc.primaryColor   = vals[3];
@@ -449,25 +719,18 @@ static void LoadData() {
                 else sc.mods[m] = -1;
             }
         } else if (line[0] == 'V' && line[1] == ',') {
-            // Tuong thich nguoc save V1
             int i = -1, s = -1, c1 = 0, c2 = 0;
             unsigned int model = 0;
             char plate[16] = {};
             if (std::sscanf(line, "V,%d,%d,%u,%d,%d,%15[^\n\r]", &i, &s, &model, &c1, &c2, plate) >= 5 &&
                 i >= 0 && i < kMaxProperties && s >= 0 && s < kMaxCarsPerGarage && model != 0) {
                 SavedCar& sc = g_Props[i].cars[s];
+                ResetSavedCar(sc);
                 sc.used = true;
                 sc.model = (Hash)model;
                 sc.primaryColor = c1;
                 sc.secondaryColor = c2;
                 sc.pearlColor = c1;
-                sc.wheelColor = 0;
-                sc.windowTint = -1;
-                sc.wheelType = -1;
-                sc.plateIndex = 0;
-                sc.turbo = false;
-                sc.xenon = false;
-                for (int m = 0; m < kNumVehicleModSlots; ++m) sc.mods[m] = -1;
                 if (std::strcmp(plate, "NONE") == 0) sc.plate[0] = '\0';
                 else { std::strncpy(sc.plate, plate, 15); sc.plate[15] = '\0'; }
             }
@@ -637,7 +900,7 @@ static void ApplyPenthouseStyle(int propIdx, int newStyleIdx) {
 }
 
 // ============================================================================
-// GARAGE 10 / 6 XE (KHOI PHUC 100% MAU + DO + TURBO + XENON + KINH + MAM)
+// GARAGE 10 / 6 XE (KHOI PHUC DAY DU MAU + RGB + NEON + KHOI LOP + 49 MOD)
 // ============================================================================
 static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, float h) {
     if (!sc.used || sc.model == 0) return 0;
@@ -657,16 +920,32 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
         VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v);
         VEHICLE::SET_VEHICLE_COLOURS(v, sc.primaryColor, sc.secondaryColor);
         VEHICLE::SET_VEHICLE_EXTRA_COLOURS(v, sc.pearlColor, sc.wheelColor);
+
+        if (sc.hasCustomPrimary)   VEHICLE::SET_VEHICLE_CUSTOM_PRIMARY_COLOUR(v, sc.cpR, sc.cpG, sc.cpB);
+        if (sc.hasCustomSecondary) VEHICLE::SET_VEHICLE_CUSTOM_SECONDARY_COLOUR(v, sc.csR, sc.csG, sc.csB);
+
         if (sc.windowTint >= 0) VEHICLE::SET_VEHICLE_WINDOW_TINT(v, sc.windowTint);
         if (sc.wheelType >= 0)  VEHICLE::SET_VEHICLE_WHEEL_TYPE(v, sc.wheelType);
+        if (sc.livery >= 0)     VEHICLE::SET_VEHICLE_LIVERY(v, sc.livery);
         VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(v, sc.plateIndex);
         if (sc.plate[0] != '\0') VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT(v, (char*)sc.plate);
 
         for (int m = 0; m < kNumVehicleModSlots; ++m) {
             if (m == 18)      VEHICLE::TOGGLE_VEHICLE_MOD(v, 18, sc.turbo ? TRUE : FALSE);
+            else if (m == 20) VEHICLE::TOGGLE_VEHICLE_MOD(v, 20, sc.tyreSmokeEnabled ? TRUE : FALSE);
             else if (m == 22) VEHICLE::TOGGLE_VEHICLE_MOD(v, 22, sc.xenon ? TRUE : FALSE);
+            else if (m == 23 && sc.mods[m] >= 0) VEHICLE::SET_VEHICLE_MOD(v, 23, sc.mods[m], sc.customWheels ? TRUE : FALSE);
             else if (sc.mods[m] >= 0) VEHICLE::SET_VEHICLE_MOD(v, m, sc.mods[m], FALSE);
         }
+
+        if (sc.tyreSmokeEnabled) {
+            VEHICLE::SET_VEHICLE_TYRE_SMOKE_COLOR(v, sc.tsR, sc.tsG, sc.tsB);
+        }
+        for (int n = 0; n < 4; ++n) {
+            VEHICLE::_SET_VEHICLE_NEON_LIGHT_ENABLED(v, n, sc.neonEnabled[n] ? TRUE : FALSE);
+        }
+        VEHICLE::_SET_VEHICLE_NEON_LIGHTS_COLOUR(v, sc.nR, sc.nG, sc.nB);
+
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
     }
     STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(sc.model);
@@ -722,7 +1001,7 @@ static void ExitGarage(int driveOutSlot) {
     bool driving = (driveOutSlot >= 0 && driveOutSlot < p.garageCapacity && p.cars[driveOutSlot].used);
     if (driving) {
         outCar = p.cars[driveOutSlot];
-        p.cars[driveOutSlot].used = false;
+        ResetSavedCar(p.cars[driveOutSlot]);
         SaveData();
     }
 
@@ -770,15 +1049,33 @@ static void StoreCurrentVehicle(int idx) {
 
     Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
     SavedCar& sc = p.cars[slot];
-    sc.used = true;
+    ResetSavedCar(sc);
+    sc.used  = true;
     sc.model = ENTITY::GET_ENTITY_MODEL(veh);
     VEHICLE::GET_VEHICLE_COLOURS(veh, &sc.primaryColor, &sc.secondaryColor);
     VEHICLE::GET_VEHICLE_EXTRA_COLOURS(veh, &sc.pearlColor, &sc.wheelColor);
-    sc.windowTint = VEHICLE::GET_VEHICLE_WINDOW_TINT(veh);
-    sc.wheelType  = VEHICLE::GET_VEHICLE_WHEEL_TYPE(veh);
-    sc.plateIndex = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(veh);
-    sc.turbo      = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 18) != FALSE);
-    sc.xenon      = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 22) != FALSE);
+
+    sc.hasCustomPrimary = (VEHICLE::GET_IS_VEHICLE_PRIMARY_COLOUR_CUSTOM(veh) != FALSE);
+    if (sc.hasCustomPrimary) VEHICLE::GET_VEHICLE_CUSTOM_PRIMARY_COLOUR(veh, &sc.cpR, &sc.cpG, &sc.cpB);
+
+    sc.hasCustomSecondary = (VEHICLE::GET_IS_VEHICLE_SECONDARY_COLOUR_CUSTOM(veh) != FALSE);
+    if (sc.hasCustomSecondary) VEHICLE::GET_VEHICLE_CUSTOM_SECONDARY_COLOUR(veh, &sc.csR, &sc.csG, &sc.csB);
+
+    sc.tyreSmokeEnabled = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 20) != FALSE);
+    if (sc.tyreSmokeEnabled) VEHICLE::GET_VEHICLE_TYRE_SMOKE_COLOR(veh, &sc.tsR, &sc.tsG, &sc.tsB);
+
+    for (int n = 0; n < 4; ++n) {
+        sc.neonEnabled[n] = (VEHICLE::_IS_VEHICLE_NEON_LIGHT_ENABLED(veh, n) != FALSE);
+    }
+    VEHICLE::_GET_VEHICLE_NEON_LIGHTS_COLOUR(veh, &sc.nR, &sc.nG, &sc.nB);
+
+    sc.windowTint   = VEHICLE::GET_VEHICLE_WINDOW_TINT(veh);
+    sc.wheelType    = VEHICLE::GET_VEHICLE_WHEEL_TYPE(veh);
+    sc.customWheels = (VEHICLE::GET_VEHICLE_MOD_VARIATION(veh, 23) != FALSE);
+    sc.livery       = VEHICLE::GET_VEHICLE_LIVERY(veh);
+    sc.plateIndex   = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(veh);
+    sc.turbo        = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 18) != FALSE);
+    sc.xenon        = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 22) != FALSE);
     for (int m = 0; m < kNumVehicleModSlots; ++m) {
         sc.mods[m] = VEHICLE::GET_VEHICLE_MOD(veh, m);
     }
@@ -787,7 +1084,7 @@ static void StoreCurrentVehicle(int idx) {
     if (plate) {
         std::strncpy(sc.plate, plate, 15);
         sc.plate[15] = '\0';
-        SanitizePlate(sc.plate);
+        SanitizeCsvField(sc.plate);
     } else {
         sc.plate[0] = '\0';
     }
@@ -841,7 +1138,7 @@ static void CycleWardrobeSlot(Ped ped, int rowIdx, int dir) {
 }
 
 // ============================================================================
-// MENU DYNASTY 8 (ANH GOC) + MENU IPL + GARAGE + TU DO
+// MENU DYNASTY 8 (ANH GOC) + IPL + GARAGE + TU DO + HOP THU HOP DONG
 // ============================================================================
 static void DrawDynastyBanner(float bx, float by, float bw, const char* subtitle) {
     if (!g_BannerRequested) {
@@ -857,32 +1154,119 @@ static void DrawDynastyBanner(float bx, float by, float bw, const char* subtitle
         DrawText2D("DYNASTY 8", bx, by + 0.018f, 0.52f, 255, 255, 255, 255, 0);
     }
     GRAPHICS::DRAW_RECT(bx, by + bannerH + 0.016f, bw, 0.032f, 0, 0, 0, 235);
-    DrawText2D(subtitle, bx - bw * 0.46f, by + bannerH + 0.002f, 0.30f, 255, 220, 120, 255, 1);
+    DrawText2D(subtitle, bx - bw * 0.46f, by + bannerH + 0.002f, 0.29f, 255, 220, 120, 255, 1);
 }
 
 static void DrawMenuRow(float bx, float y, float bw, const char* label, bool selected) {
     if (selected) {
         GRAPHICS::DRAW_RECT(bx, y + 0.017f, bw, 0.034f, 240, 240, 240, 235);
-        DrawText2D(label, bx - bw * 0.46f, y + 0.003f, 0.32f, 15, 15, 15, 255, 1);
+        DrawText2D(label, bx - bw * 0.46f, y + 0.003f, 0.30f, 15, 15, 15, 255, 1);
     } else {
         GRAPHICS::DRAW_RECT(bx, y + 0.017f, bw, 0.034f, 12, 14, 18, 200);
-        DrawText2D(label, bx - bw * 0.46f, y + 0.003f, 0.32f, 240, 240, 240, 255, 1);
+        DrawText2D(label, bx - bw * 0.46f, y + 0.003f, 0.30f, 240, 240, 240, 255, 1);
     }
 }
 
 static void RenderMenu() {
     if (g_MenuMode == MENU_NONE) return;
-    const float bx = 0.50f, by = 0.16f, bw = 0.40f;
+    const float bx = 0.50f, by = 0.14f, bw = 0.46f;
     const float rowStart = by + 0.118f;
     const float rowStep  = 0.036f;
+
+    if (g_MenuMode == MENU_MAILBOX) {
+        char sub[64];
+        std::snprintf(sub, sizeof(sub), "Hop thu Dynasty 8 (%d hop dong)", g_MailCount);
+        DrawDynastyBanner(bx, by, bw, sub);
+
+        if (g_MailCount <= 0) {
+            DrawMenuRow(bx, rowStart, bw, "Chua co hop dong mua/ban nao.", false);
+            DrawMenuRow(bx, rowStart + rowStep, bw, "Quay lai", true);
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) ||
+                CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+                g_MenuMode = MENU_PROPERTY;
+                g_MenuCursor = 0;
+            }
+            return;
+        }
+
+        const int maxVisible = (g_MailCount < 8) ? g_MailCount : 8;
+        for (int i = 0; i < maxVisible; ++i) {
+            const MailEntry& m = g_Mails[i];
+            char row[96];
+            std::snprintf(row, sizeof(row), "[%s] #D8-%04d %s ($%d)",
+                          m.isPurchase ? "MUA" : "BAN",
+                          m.contractSeq, m.propName, m.amount);
+            DrawMenuRow(bx, rowStart + i * rowStep, bw, row, g_MenuCursor == i);
+        }
+        DrawMenuRow(bx, rowStart + maxVisible * rowStep, bw, "Quay lai", g_MenuCursor == maxVisible);
+
+        const int totalRows = maxVisible + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < maxVisible) {
+                g_SelectedMailIdx = g_MenuCursor;
+                g_MenuMode = MENU_MAIL_DETAIL;
+                PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+            } else {
+                g_MenuMode = MENU_PROPERTY;
+                g_MenuCursor = 0;
+            }
+        }
+        return;
+    }
+
+    if (g_MenuMode == MENU_MAIL_DETAIL) {
+        if (g_SelectedMailIdx < 0 || g_SelectedMailIdx >= g_MailCount) {
+            g_MenuMode = MENU_MAILBOX;
+            return;
+        }
+        const MailEntry& m = g_Mails[g_SelectedMailIdx];
+        char sub[64];
+        std::snprintf(sub, sizeof(sub), "%s #D8-%04d",
+                      m.isPurchase ? "HOP DONG MUA BAN" : "XAC NHAN CHUYEN NHUONG",
+                      m.contractSeq);
+        DrawDynastyBanner(bx, by, bw, sub);
+
+        GRAPHICS::DRAW_RECT(bx, rowStart + 0.128f, bw, 0.256f, 12, 16, 22, 235);
+        char line1[96], line2[96], line3[96], line4[112], line5[96], line6[96];
+        std::snprintf(line1, sizeof(line1), "Tu: Dynasty 8 Real Estate <contracts@dynasty8.ls>");
+        std::snprintf(line2, sizeof(line2), "Thoi gian: %s", m.timestamp);
+        std::snprintf(line3, sizeof(line3), "Chu so huu / Nhan vat: %s", m.ownerName);
+        std::snprintf(line4, sizeof(line4), "Tai san: %s", m.propName);
+        std::snprintf(line5, sizeof(line5), "Vi tri: %s", m.location);
+        std::snprintf(line6, sizeof(line6), "Gia tri: $%d  |  %s",
+                      m.amount,
+                      m.isPurchase ? "DA SANG TEN & MO KHOA" : "DA CHUYEN NHUONG");
+
+        DrawText2D(line1, bx - bw * 0.46f, rowStart + 0.012f, 0.27f, 160, 220, 255, 255, 1);
+        DrawText2D(line2, bx - bw * 0.46f, rowStart + 0.044f, 0.27f, 200, 200, 200, 255, 1);
+        DrawText2D(line3, bx - bw * 0.46f, rowStart + 0.080f, 0.29f, 255, 255, 255, 255, 1);
+        DrawText2D(line4, bx - bw * 0.46f, rowStart + 0.114f, 0.29f, 120, 255, 150, 255, 1);
+        DrawText2D(line5, bx - bw * 0.46f, rowStart + 0.148f, 0.26f, 235, 235, 235, 255, 1);
+        DrawText2D(line6, bx - bw * 0.46f, rowStart + 0.186f, 0.29f, 255, 220, 120, 255, 1);
+        DrawText2D("Bam A/B de quay lai hop thu", bx, rowStart + 0.226f, 0.25f, 180, 180, 180, 255, 0);
+
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) ||
+            CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            g_MenuMode = MENU_MAILBOX;
+            g_MenuCursor = g_SelectedMailIdx;
+            PlaySoundUI("BACK", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+        }
+        return;
+    }
 
     if (g_MenuMode == MENU_WARDROBE) {
         Ped ped = PLAYER::PLAYER_PED_ID();
         char title[64];
         std::snprintf(title, sizeof(title), "Tu do (%s) - Trai/Phai de doi", GetCharName(GetCurrentCharIndex()));
-        DrawDynastyBanner(bx, by, bw, title);
+        GRAPHICS::DRAW_RECT(bx, by + 0.042f, bw, 0.068f, 24, 34, 48, 240);
+        DrawText2D("TU DO CA NHAN", bx, by + 0.020f, 0.44f, 255, 255, 255, 255, 0);
+        GRAPHICS::DRAW_RECT(bx, by + 0.095f, bw, 0.032f, 0, 0, 0, 235);
+        DrawText2D(title, bx - bw * 0.46f, by + 0.081f, 0.28f, 180, 220, 255, 255, 1);
 
-        const int totalRows = 10; // 8 khe + Mac dinh + Dong
+        const int totalRows = 10;
         for (int i = 0; i < 8; ++i) {
             const WardrobeSlot& ws = kWardrobeSlots[i];
             int cur = ws.isProp ? PED::GET_PED_PROP_INDEX(ped, ws.slotId)
@@ -914,37 +1298,49 @@ static void RenderMenu() {
 
     if (g_MenuMode == MENU_PROPERTY) {
         DrawDynastyBanner(bx, by, bw, p.name);
+        static char mailRow[64];
+        std::snprintf(mailRow, sizeof(mailRow), "Hop thu hop dong (%d email)", g_MailCount);
+
         if (!owned) {
             char buf[96];
             std::snprintf(buf, sizeof(buf), "Mua can ho ($%d)", p.price);
             DrawMenuRow(bx, rowStart + 0 * rowStep, bw, buf, g_MenuCursor == 0);
-            DrawMenuRow(bx, rowStart + 1 * rowStep, bw, "Dong menu", g_MenuCursor == 1);
+            DrawMenuRow(bx, rowStart + 1 * rowStep, bw, mailRow, g_MenuCursor == 1);
+            DrawMenuRow(bx, rowStart + 2 * rowStep, bw, "Dong menu", g_MenuCursor == 2);
 
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) {
-                g_MenuCursor = (g_MenuCursor + 1) % 2;
-                PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-            }
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + 3) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
                 if (g_MenuCursor == 0) {
                     if (GetCharCash(myChar) >= p.price) {
                         AddCharCash(myChar, -p.price);
                         p.ownerChar = myChar;
+                        if (p.hasGateLock) {
+                            LockNearbyGateProps(p.gatePos, p.lockZoneRadius, false);
+                            if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, false);
+                            p.lastGateLocked = false;
+                        }
                         SaveData();
                         RefreshBlips();
                         PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
-                        ShowNotification(p.hasGateLock ? "~g~Da mua! Cong & garage da mo khoa." : "~g~Da mua thanh cong bat dong san!");
+                        SendPropertyContractMail(p, myChar, true, p.price);
                     } else {
                         PlaySoundUI("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                         ShowNotification("~r~Khong du tien mua can ho nay!");
                     }
+                    CloseMenu();
+                } else if (g_MenuCursor == 1) {
+                    g_MenuMode = MENU_MAILBOX;
+                    g_MenuCursor = 0;
+                    PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                } else {
+                    CloseMenu();
                 }
-                CloseMenu();
             }
         } else {
-            // So dong tuy theo tinh nang can ho
-            const char* labels[5];
-            int actions[5]; // 0=Enter, 1=Garage, 2=IPL, 3=Sell, 4=Close
+            const char* labels[6];
+            int actions[6]; // 0=Enter, 1=Garage, 2=IPL, 3=Mailbox, 4=Sell, 5=Close
             int count = 0;
 
             if (p.useElevator) { labels[count] = "Vao can ho (thang may)"; actions[count++] = 0; }
@@ -958,10 +1354,11 @@ static void RenderMenu() {
                 labels[count] = styleRow;
                 actions[count++] = 2;
             }
+            labels[count] = mailRow; actions[count++] = 3;
             static char sellRow[64];
             std::snprintf(sellRow, sizeof(sellRow), "Ban nha (+$%d)", p.price / 2);
-            labels[count] = sellRow; actions[count++] = 3;
-            labels[count] = "Dong menu"; actions[count++] = 4;
+            labels[count] = sellRow; actions[count++] = 4;
+            labels[count] = "Dong menu"; actions[count++] = 5;
 
             for (int i = 0; i < count; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, labels[i], g_MenuCursor == i);
 
@@ -973,13 +1370,20 @@ static void RenderMenu() {
                 if (act == 0) EnterApartment(g_SelectedIdx);
                 else if (act == 1) EnterGarage(g_SelectedIdx);
                 else if (act == 2) { g_MenuMode = MENU_STYLE; g_MenuCursor = p.styleIdx; }
-                else if (act == 3) {
-                    AddCharCash(myChar, p.price / 2);
+                else if (act == 3) { g_MenuMode = MENU_MAILBOX; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+                else if (act == 4) {
+                    int refund = p.price / 2;
+                    AddCharCash(myChar, refund);
                     p.ownerChar = -1;
+                    if (p.hasGateLock) {
+                        LockNearbyGateProps(p.gatePos, p.lockZoneRadius, true);
+                        if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, true);
+                        p.lastGateLocked = true;
+                    }
                     SaveData();
                     RefreshBlips();
                     PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
-                    ShowNotification("~y~Da ban can ho (+50% gia tri).");
+                    SendPropertyContractMail(p, myChar, false, refund);
                     CloseMenu();
                 } else CloseMenu();
             }
@@ -1036,13 +1440,14 @@ static Chuong2::SitPose MapSeatType(Chuong2::SeatType t) {
 void ScriptMain() {
     InitPropertiesFromApartments();
     LoadData();
+    LoadMailbox();
     g_Chuong2Save = Chuong2::SaveSystem(ResolveChuong2SavePath());
     g_Chuong2Save.Load(Chuong2::State());
     g_Chuong2Apts.RegisterZones(g_Chuong2Streamer);
     Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(GetCurrentCharIndex());
     SyncOwnershipToChuong2();
     RefreshBlips();
-    ShowNotification("~g~Chuong 2: 5 can ho moi & SPA II da san sang!");
+    ShowNotification("~g~Chuong 2: 5 biet thu LA, SPA II V3 & Hop thu Dynasty 8 san sang!");
 
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
@@ -1061,14 +1466,30 @@ void ScriptMain() {
         Chuong2::State().menuOpen = (g_MenuMode != MENU_NONE) || g_Chuong2Lifestyle.IsMenuOpen();
         Chuong2::State().inputLocked = (g_MenuMode != MENU_NONE);
 
+        Ped ped = PLAYER::PLAYER_PED_ID();
+        Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        int myChar = GetCurrentCharIndex();
+        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
+
         if (now - lastSlowTick >= 1000) {
             lastSlowTick = now;
-            int curChar = GetCurrentCharIndex();
-            if (curChar != lastChar) {
-                lastChar = curChar;
-                Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(curChar);
+            if (myChar != lastChar) {
+                lastChar = myChar;
+                Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(myChar);
                 SyncOwnershipToChuong2();
                 RefreshBlips();
+            }
+            // Quet khoa / mo khoa vat ly cong & cua gara moi 1s khi o gan
+            for (int i = 0; i < kMaxProperties; ++i) {
+                Property& p = g_Props[i];
+                if (!p.hasGateLock) continue;
+                bool shouldLock = (p.ownerChar != myChar);
+                float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
+                if (dGate < 75.0f * 75.0f) {
+                    LockNearbyGateProps(p.gatePos, p.lockZoneRadius, shouldLock);
+                    if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, shouldLock);
+                    p.lastGateLocked = shouldLock;
+                }
             }
         }
 
@@ -1076,11 +1497,6 @@ void ScriptMain() {
             RenderMenu();
             continue;
         }
-
-        Ped ped = PLAYER::PLAYER_PED_ID();
-        Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
-        int myChar = GetCurrentCharIndex();
-        bool inVeh = (PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) != FALSE);
 
         // 1. BEN TRONG GARAGE
         if (g_InGarage && g_CurrentPropIdx >= 0) {
@@ -1121,22 +1537,28 @@ void ScriptMain() {
             continue;
         }
 
-        // 2. BEN NGOAI & BEN TRONG 5 CAN HO MOI (CHUNG CHO CA MLO MO & THANG MAY)
+        // 2. BEN NGOAI & BEN TRONG 5 CAN HO MOI
         for (int i = 0; i < kMaxProperties; ++i) {
             Property& p = g_Props[i];
             const bool owned = (p.ownerChar == myChar);
 
-            // (A) Khoa cong khi CHUA MUA (chi ap dung cho #2 Malibu, #3 vbh, #4 Villa 6086)
+            // (A) Khoa cong & chan CA NGUOI LAN XE khi chua mua nha (SUA LOI #2)
             if (p.hasGateLock && !owned) {
                 float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
                 if (dGate < (p.lockZoneRadius * p.lockZoneRadius)) {
-                    ShowHelp("~y~Cong dang khoa. Mua nha tai bang/diem truoc cong!");
+                    ShowHelp("~y~Cong dang khoa. Mua nha tai bang/diem Dynasty 8!");
                 }
-                // Day nhe neu co vuot qua nguong trong san truoc khi mua
                 float dIn = DistSq(pos.x, pos.y, pos.z, p.aptInPos.x, p.aptInPos.y, p.aptInPos.z);
-                if (!inVeh && dIn < 22.0f * 22.0f && std::fabs(pos.z - p.aptInPos.z) < 8.0f) {
-                    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z + 0.35f, FALSE, FALSE, FALSE);
-                    ShowNotification("~y~Hay mua nha truoc khi vao ben trong!");
+                if (p.blockRadius > 0.0f && dIn < (p.blockRadius * p.blockRadius) && std::fabs(pos.z - p.aptInPos.z) < 12.0f) {
+                    if (inVeh) {
+                        Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
+                        ENTITY::SET_ENTITY_VELOCITY(veh, 0.0f, 0.0f, 0.0f);
+                        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(veh, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z + 1.0f, FALSE, FALSE, FALSE);
+                        ShowNotification("~y~Cong dang khoa! Hay mua nha truoc khi lai xe vao.");
+                    } else {
+                        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z + 0.35f, FALSE, FALSE, FALSE);
+                        ShowNotification("~y~Hay mua nha truoc khi vao ben trong!");
+                    }
                 }
             }
 
@@ -1161,7 +1583,7 @@ void ScriptMain() {
                 }
             }
 
-            // (C) Cua ra thang may (chi danh cho #1 dp_remake & #5 Del Perro Studio)
+            // (C) Cua ra thang may (chi danh cho #1 & #5)
             if (p.useElevator && owned && !inVeh) {
                 float dElev = DistSq(pos.x, pos.y, pos.z, p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z);
                 if (dElev < 100.0f) {
@@ -1227,19 +1649,22 @@ void ScriptMain() {
             }
         }
 
-        // 3. 24 DIEM NGOI RIENG BIET (minDist, khong dinh ghe, co chill cam)
+        // 3. 24 DIEM NGOI RIENG BIET (minDist, chi cho phep ngoi nha da so huu neu co khoa cong)
         if (!inVeh && !g_Chuong2Lifestyle.IsMenuOpen() && !g_Chuong2Lifestyle.IsSitting()) {
             const Chuong2::SeatSpot* seat = g_Chuong2Apts.FindClosestSeat(pos.x, pos.y, pos.z);
             if (seat) {
-                char msg[96];
-                std::snprintf(msg, sizeof(msg), "Bam ~INPUT_CONTEXT~ de ngoi: %s", seat->label);
-                ShowHelp(msg);
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                    g_Chuong2Lifestyle.StartSeatSpot(
-                        Chuong2::State(),
-                        seat->x, seat->y, seat->z, seat->zOffset, seat->heading,
-                        MapSeatType(seat->type)
-                    );
+                const Property& sp = g_Props[seat->aptIdx];
+                if (!sp.hasGateLock || sp.ownerChar == myChar) {
+                    char msg[96];
+                    std::snprintf(msg, sizeof(msg), "Bam ~INPUT_CONTEXT~ de ngoi: %s", seat->label);
+                    ShowHelp(msg);
+                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                        g_Chuong2Lifestyle.StartSeatSpot(
+                            Chuong2::State(),
+                            seat->x, seat->y, seat->z, seat->zOffset, seat->heading,
+                            MapSeatType(seat->type)
+                        );
+                    }
                 }
             }
         }
