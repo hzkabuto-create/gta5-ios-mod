@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   build-dylib:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - name: Lay ma nguon
         uses: actions/checkout@v4
