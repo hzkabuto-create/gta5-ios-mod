@@ -11,27 +11,41 @@ concurrency:
 
 jobs:
   build-dylib:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - name: Lay ma nguon
         uses: actions/checkout@v4
 
+      - name: Cai cong cu bien dich iOS tren Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld git curl file
+          curl -fsSL https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64 -o /tmp/ldid
+          chmod +x /tmp/ldid
+
+      - name: Tai iPhoneOS SDK
+        run: |
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+
       - name: Bien dich file .shv.dylib cho iOS (arm64)
         run: |
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
-          xcrun --sdk iphoneos clang++ \
-            -arch arm64 \
-            -miphoneos-version-min=15.0 \
-            -isysroot "$SDK_PATH" \
+          clang++ \
+            -target arm64-apple-ios15.0 \
+            -fuse-ld=lld \
+            -isysroot /tmp/sdks/iPhoneOS16.5.sdk \
             -I./inc -isystem ./inc \
             -std=c++17 \
             -O2 \
             -shared \
             -fPIC \
-            -undefined dynamic_lookup \
+            -Wl,-undefined,dynamic_lookup \
+            -Wl,-adhoc_codesign \
             main.cpp \
             -o MyFirstMod.shv.dylib
-          codesign --force --sign - MyFirstMod.shv.dylib
+          /tmp/ldid -S MyFirstMod.shv.dylib
+          file MyFirstMod.shv.dylib
 
       - name: Dong goi file thanh pham
         uses: actions/upload-artifact@v4
