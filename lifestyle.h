@@ -11,6 +11,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+
+// Bat = 1 de dung khoi PTFX goc (scr_mp_house).
+// Neu inc/natives.h ban cua ban bao thieu _SET_PTFX_ASSET_NEXT_CALL, doi thanh 0 la build qua ngay.
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -18,8 +21,6 @@
 #define FALSE 0
 #endif
 
-// Bat = 1 de dung khoi PTFX goc (scr_mp_house).
-// Neu inc/natives.h ban cua ban bao thieu _SET_PTFX_ASSET_NEXT_CALL, doi thanh 0 la build qua ngay.
 #ifndef CHUONG2_ENABLE_PTFX
 #define CHUONG2_ENABLE_PTFX 1
 #endif
@@ -179,6 +180,7 @@ public:
     }
 
     void StandUp(Ped ped) {
+        DestroyChillCam();
         if (!isSitting_) return;
         AI::CLEAR_PED_TASKS(ped);
         isSitting_ = false;
@@ -335,7 +337,35 @@ public:
         }
     }
 
-    // Don sach 100% prop, PTFX, filter, rung camera khi thoat plugin / doi nhan vat
+    bool IsSitting() const { return isSitting_; }
+
+    // Ngoi dung toa do ghe da chup + goc camera chill 3/4 + mo menu uong/hut
+    void StartSeatSpot(GameState& state, float x, float y, float z, float zOffset, float heading, SitPose pose) {
+        const Ped ped = PLAYER::PLAYER_PED_ID();
+        if (!ENTITY::DOES_ENTITY_EXIST(ped)) return;
+        lastStandPos_ = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        lastStandValid_ = true;
+
+        AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
+        const char* scen = kSitPoseScenarios[static_cast<int>(pose)];
+        const float sitZ = z + zOffset;
+        AI::TASK_START_SCENARIO_AT_POSITION(
+            ped, const_cast<char*>(scen),
+            x, y, sitZ, heading,
+            0, TRUE, TRUE
+        );
+        isSitting_ = true;
+        activePose_ = pose;
+        CreateChillCam(ped, x, y, sitZ, heading);
+        if (!menuOpen_) {
+            menuOpen_ = true;
+            cursor_ = 0;
+            UiInput::SetMenuOpen(state, true);
+        }
+        PlayUiSound("SELECT");
+    }
+
+    // Don sach 100% prop, PTFX, filter, rung camera va chill camera
     void Shutdown(GameState& state) {
         const Ped ped = PLAYER::PLAYER_PED_ID();
         if (ENTITY::DOES_ENTITY_EXIST(ped)) {
@@ -344,6 +374,7 @@ public:
             StopHighScreenEffect(activeHighLevel_, false);
             CAM::STOP_GAMEPLAY_CAM_SHAKING(TRUE);
         }
+        DestroyChillCam();
         isHighActive_ = false;
         highFadeStarted_ = false;
         activeHighLevel_ = HighLevel::None;
@@ -355,6 +386,34 @@ public:
     }
 
 private:
+    Cam       chillCam_ = 0;
+
+    void CreateChillCam(Ped ped, float x, float y, float z, float headingDeg) {
+        DestroyChillCam();
+        // Goc camera cheo 3/4 phia truoc-phai de nhin thay nhan vat + ly ca phe/khoi thuoc + view
+        const float rad = (headingDeg + 145.0f) * 0.01745329f;
+        const float camX = x + std::sin(rad) * 2.1f;
+        const float camY = y + std::cos(rad) * 2.1f;
+        const float camZ = z + 0.95f;
+        Cam c = CAM::CREATE_CAM(const_cast<char*>("DEFAULT_SCRIPTED_CAMERA"), TRUE);
+        if (c) {
+            CAM::SET_CAM_COORD(c, camX, camY, camZ);
+            CAM::POINT_CAM_AT_ENTITY(c, ped, 0.0f, 0.0f, 0.35f, TRUE);
+            CAM::SET_CAM_FOV(c, 50.0f);
+            CAM::SET_CAM_ACTIVE(c, TRUE);
+            CAM::RENDER_SCRIPT_CAMS(TRUE, TRUE, 600, TRUE, FALSE);
+            chillCam_ = c;
+        }
+    }
+
+    void DestroyChillCam() {
+        if (chillCam_) {
+            CAM::RENDER_SCRIPT_CAMS(FALSE, TRUE, 450, TRUE, FALSE);
+            CAM::SET_CAM_ACTIVE(chillCam_, FALSE);
+            CAM::DESTROY_CAM(chillCam_, FALSE);
+            chillCam_ = 0;
+        }
+    }
     bool      menuOpen_ = false;
     int       cursor_ = 0;
 
