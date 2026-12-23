@@ -30,8 +30,24 @@
 #endif
 
 // ============================================================================
-// CAU HINH DIEU KHIEN CHUAN CAM UNG IPHONE (GTA V Control IDs)
+// CHUONG 2 - PHASE 2.0: BAN PORT C++ BAM SAT 99% CO CHE SPA II GOC (iOS arm64)
+// Nguon tham chieu: spa2.txt (SPA2), tencar.txt (TenCarGarage), mechanic.txt (Mechanic)
+// - Giu 100% 5 bat dong san LA moi trong apartments.h (zOffset chuan, 24 diem ngoi)
+// - Giu 100% ngoi truc tiep khong tu bat menu trong lifestyle.h
+// - Giu 100% SPAII_IOS_V3 (mau RGB, neon, khoi lop, livery, 49 mod)
+// - Giu 100% Hop thu hop dong email Dynasty 8 (< 95 ky tu khong cat tien)
+// - BO SUNG CHUAN SPA II GOC:
+//   1. Quan ly Garage 3 tang: MgmtMenu (camera xoay theo o xe + marker sang duoi gam)
+//      -> MgmtOptMenu (Chuyen cho / Doi bien so / Lay xe / Xoa xe)
+//      -> MgmtMoveMenu (Di chuyen / Hoan doi 2 o xe)
+//   2. 2 cua di bo ra ngoai Garage (GarageDoorL + GarageDoorR) + tu lai ra khi ga >= 0.5
+//   3. Dich vu Tho giao xe (Mechanic): giao xe V3 den duong gan nhat <= 50m + gan Blip rieng
+//   4. Bao hiem Mors Mutual ($500): phuc hoi xe ca nhan bi pha huy
+//   5. An blip nha khi dang lam nhiem vu (HideBlipsOnMission) + an blip xe khi dang ngoi trong xe
+//   6. Camera cinematic khi mo menu Dynasty 8 / Garage Mgmt
+//   7. Che do lay Hash + Toa do cua/cong khi ngam (chuan SPA II debug3rdLine)
 // ============================================================================
+
 #define INPUT_CONTEXT 51    // E / D-Pad Phai
 #define INPUT_UP      172   // D-Pad Len
 #define INPUT_DOWN    173   // D-Pad Xuong
@@ -47,8 +63,14 @@ static const int kMaxCarsPerGarage   = 10;
 static const int kNumPenthouseStyles = Chuong2::kNumPenthouseIplStyles; // 8 style IPL
 static const int kNumVehicleModSlots = 49; // 0..48
 static const int kMaxMails           = 32;
+static const int kMaxOutVehicles     = 10;
+static const int   kInsuranceFee       = 500;    // Phi bao hiem Mors Mutual goc SPA II
+static const float kSellRefundRate     = 0.995f; // Cong thuc mechanic.txt L602 (Price - Price * 0.005)
+static const int   kFadeMs             = 1000;   // Thoi gian fade goc spa2.txt / tencar.txt
+static const int   kGarageExitWaitMs   = 1000;   // Thoi gian cho goc tencar.txt L590, L608, L664
+#define INPUT_VEH_STATS 20 // Z / DPAD_DOWN xem thong so xe trong garage (tencar.txt L488)
+#define VK_F5_MENU      0x74 // Phim ao F5 mo menu dien thoai iFruit 3 danh ba
 
-// Banner goc cua game (Dynasty 8)
 static char kDynastyBannerDict[] = "shopui_title_dynasty8";
 static char kDynastyBannerTex[]  = "shopui_title_dynasty8";
 
@@ -61,58 +83,53 @@ static const char* const kPenthouseStyleNames[kNumPenthouseStyles] = {
     "Monochrome", "Seductive", "Regal", "Aqua"
 };
 
-// Danh sach model cong sat / cua gara pho bien de khoa vat ly khi chua mua nha
 static const char* const kGatePropNames[] = {
-    "prop_lrggate_01_l",
-    "prop_lrggate_01_r",
-    "prop_lrggate_02",
-    "prop_lrggate_03a",
-    "prop_lrggate_03b",
-    "prop_gate_airport_01",
-    "prop_facgate_07b",
-    "prop_fnclink_02gate6_l",
-    "prop_fnclink_02gate6_r",
-    "prop_sec_gate_01c",
-    "prop_ch2_09c_garage_door",
-    "prop_com_gar_door_01",
-    "v_ilev_fh_frontdoor",
-    "v_ilev_mm_doorm_l",
-    "v_ilev_mm_doorm_r",
-    "prop_ld_garaged_01",
-    "prop_gate_cult_01_l",
-    "prop_gate_cult_01_r",
+    "prop_lrggate_01_l", "prop_lrggate_01_r", "prop_lrggate_02",
+    "prop_lrggate_03a", "prop_lrggate_03b", "prop_gate_airport_01",
+    "prop_facgate_07b", "prop_fnclink_02gate6_l", "prop_fnclink_02gate6_r",
+    "prop_sec_gate_01c", "prop_ch2_09c_garage_door", "prop_com_gar_door_01",
+    "v_ilev_fh_frontdoor", "v_ilev_mm_doorm_l", "v_ilev_mm_doorm_r",
+    "prop_ld_garaged_01", "prop_gate_cult_01_l", "prop_gate_cult_01_r",
     "hei_prop_hei_securitypanel"
 };
 static const int kNumGatePropNames = (int)(sizeof(kGatePropNames) / sizeof(kGatePropNames[0]));
 
 // ============================================================================
-// TOA DO GARAGE GOC TRICH TU SPA II (10 XE & 6 XE)
+// TOA DO GARAGE GOC CHINH XAC TU TENCAR.TXT & 6-CAR SPA II
 // ============================================================================
 struct Vec3f { float x, y, z; };
 struct SlotCoord { float x, y, z, h; };
 
-static const Vec3f     kTenCarCenter  = { 222.592f, -968.100f, -99.000f };
-static const SlotCoord kTenCarSpawn   = { 228.148f, -1005.017f, -99.999f, 359.5f };
-static const Vec3f     kTenCarExit    = { 238.710f, -1004.849f, -99.999f };
-static const Vec3f     kTenCarMgmt    = { 225.014f,  -975.507f, -99.999f };
+static const Vec3f     kTenCarCenter  = { 222.592f,  -968.100f,  -99.000f };
+static const SlotCoord kTenCarSpawn   = { 228.1478f, -1005.017f, -99.99989f, 359.533f };
+static const Vec3f     kTenCarDoorL   = { 231.848f,  -1006.707f, -99.992f };
+static const Vec3f     kTenCarDoorR   = { 224.4288f, -1006.6892f,-99.9999f };
+static const Vec3f     kTenCarElev    = { 238.7097f, -1004.8488f,-99.9999f };
+static const Vec3f     kTenCarMgmt    = { 225.0141f, -975.5068f, -99.9999f };
+static const SlotCoord kTenCarElevIn  = { 240.7239f, -1004.832f, -99.99996f, 91.21181f };
+static const Vec3f     kTenCarCamPos  = { 228.0524f, -1006.765f, -97.99995f };
+static const Vec3f     kTenCarCamRot  = { -16.10759f, 5.554127e-08f, -2.235886f };
 
 static const SlotCoord kTenCarSlots[10] = {
-    { 223.4f, -1001.0f, -99.999f, 241.3f },
-    { 223.4f,  -996.0f, -99.999f, 241.3f },
-    { 223.4f,  -991.0f, -99.999f, 241.3f },
-    { 223.4f,  -986.0f, -99.999f, 241.3f },
-    { 223.4f,  -981.0f, -99.999f, 241.3f },
-    { 232.7f, -1001.0f, -99.999f, 116.3f },
-    { 232.7f,  -996.0f, -99.999f, 116.3f },
-    { 232.7f,  -991.0f, -99.999f, 116.3f },
-    { 232.7f,  -986.0f, -99.999f, 116.3f },
-    { 232.7f,  -981.0f, -99.999f, 116.3f },
+    { 223.4f, -1001.0f, -99.99999f, 241.3f },
+    { 223.4f,  -996.0f, -99.99999f, 241.3f },
+    { 223.4f,  -991.0f, -99.99999f, 241.3f },
+    { 223.4f,  -986.0f, -99.99999f, 241.3f },
+    { 223.4f,  -981.0f, -99.99999f, 241.3f },
+    { 232.7f, -1001.0f, -99.99999f, 116.3f },
+    { 232.7f,  -996.0f, -99.99999f, 116.3f },
+    { 232.7f,  -991.0f, -99.99999f, 116.3f },
+    { 232.7f,  -986.0f, -99.99999f, 116.3f },
+    { 232.7f,  -981.0f, -99.99999f, 116.3f },
 };
 
-static const Vec3f     kSixCarCenter  = { 193.949f, -1004.425f, -99.999f };
-static const SlotCoord kSixCarSpawn   = { 198.332f, -1007.227f, -99.999f,  21.4f };
-static const Vec3f     kSixCarExit    = { 198.332f, -1007.227f, -99.999f };
-static const Vec3f     kSixCarMgmt    = { 204.177f,  -995.318f, -99.999f };
+static const Vec3f     kSixCarCenter  = { 193.949f,  -1004.425f, -99.999f };
+static const SlotCoord kSixCarSpawn   = { 198.332f,  -1007.227f, -99.999f,   21.4f };
+static const Vec3f     kSixCarDoorL   = { 198.332f,  -1007.227f, -99.999f };
+static const Vec3f     kSixCarDoorR   = { 198.332f,  -1007.227f, -99.999f };
+static const Vec3f     kSixCarElev    = { 198.332f,  -1007.227f, -99.999f };
+static const Vec3f     kSixCarMgmt    = { 204.177f,  -995.318f,  -99.999f };
+static const Vec3f     kSixCarCamPos  = { 201.5f,    -1007.5f,   -97.9f };
 
 static const SlotCoord kSixCarSlots[6] = {
     { 197.5f, -1004.425f, -99.999f,  -4.0f },
@@ -124,7 +141,7 @@ static const SlotCoord kSixCarSlots[6] = {
 };
 
 // ============================================================================
-// CAU TRUC XE V3 (MAU + RGB + NEON + KHOI LOP + LIVERY + CUSTOM WHEEL + 49 MOD)
+// CAU TRUC XE V3 & XE CA NHAN NGOAI MAP (MECHANIC / BAO HIEM)
 // ============================================================================
 struct SavedCar {
     bool used;
@@ -139,7 +156,7 @@ struct SavedCar {
     int  csR, csG, csB;
     bool tyreSmokeEnabled;
     int  tsR, tsG, tsB;
-    bool neonEnabled[4]; // 0=left,1=right,2=front,3=back
+    bool neonEnabled[4];
     int  nR, nG, nB;
     int  windowTint;
     int  wheelType;
@@ -148,22 +165,30 @@ struct SavedCar {
     int  plateIndex;
     bool turbo;
     bool xenon;
-    int  mods[kNumVehicleModSlots]; // -1 = mac dinh
+    int  mods[kNumVehicleModSlots];
     char plate[16];
 };
 
-// ============================================================================
-// HOP DONG EMAIL DYNASTY 8 (XEM LAI TRONG HOP THU DIEN THOAI)
-// ============================================================================
+// Theo doi xe dang mang ra ngoai duong (giong Helper.outVehicleList trong SPA II)
+struct OutVehicle {
+    bool     used;
+    int      propIdx;
+    int      slotIdx;
+    int      ownerChar;
+    Vehicle  handle;
+    Blip     blip;
+    SavedCar snapshot;
+};
+
 struct MailEntry {
     bool used;
-    bool isPurchase;       // true = MUA, false = BAN
-    int  contractSeq;      // So thu tu hop dong (D8-XXXX)
-    int  amount;           // Gia tri giao dich ($)
-    char ownerName[24];    // Michael / Franklin / Trevor
-    char propName[64];     // Ten can nha
-    char location[80];     // Vi tri / khu vuc (LA-inspired)
-    char timestamp[32];    // HH:MM DD/MM/YYYY
+    bool isPurchase;
+    int  contractSeq;
+    int  amount;
+    char ownerName[24];
+    char propName[64];
+    char location[80];
+    char timestamp[32];
 };
 
 struct Property {
@@ -171,9 +196,9 @@ struct Property {
     const char* name;
     const char* location;
     int         price;
-    int         garageCapacity; // 0 = khong garage, 6 / 10 xe
-    bool        useElevator;    // true = dich chuyen thang may
-    bool        hasGateLock;    // true = khoa vat ly cong & chan xe/nguoi truoc khi mua
+    int         garageCapacity;
+    bool        useElevator;
+    bool        hasGateLock;
     bool        hasBed;
     bool        supportsIpl;
 
@@ -189,18 +214,19 @@ struct Property {
     float lockZoneRadius;
     float blockRadius;
 
-    int      ownerChar; // -1 = chua mua, 0 = Michael, 1 = Franklin, 2 = Trevor
-    int      styleIdx;  // 0..7
+    int      ownerChar;
+    int      styleIdx;
     bool     lastGateLocked;
     Blip     blip;
     SavedCar cars[kMaxCarsPerGarage];
 };
 
-static Property  g_Props[kMaxProperties] = {};
-static MailEntry g_Mails[kMaxMails] = {};
-static int       g_MailCount = 0;
-static int       g_NextContractSeq = 1;
-static int       g_SelectedMailIdx = 0;
+static Property   g_Props[kMaxProperties] = {};
+static OutVehicle g_OutVehs[kMaxOutVehicles] = {};
+static MailEntry  g_Mails[kMaxMails] = {};
+static int        g_MailCount = 0;
+static int        g_NextContractSeq = 1;
+static int        g_SelectedMailIdx = 0;
 
 static void ResetSavedCar(SavedCar& sc) {
     std::memset(&sc, 0, sizeof(SavedCar));
@@ -244,28 +270,36 @@ static void InitPropertiesFromApartments() {
         p.styleIdx       = a.defaultIplStyle;
         p.lastGateLocked = false;
         p.blip           = 0;
-        for (int s = 0; s < kMaxCarsPerGarage; ++s) {
-            ResetSavedCar(p.cars[s]);
-        }
+        for (int s = 0; s < kMaxCarsPerGarage; ++s) ResetSavedCar(p.cars[s]);
     }
+    std::memset(g_OutVehs, 0, sizeof(g_OutVehs));
 }
 
 // ============================================================================
-// TRANG THAI RUNTIME
+// TRANG THAI RUNTIME & MENU (BAM SAT SPA2 / TENCAR / MECHANIC)
 // ============================================================================
 enum MenuMode {
-    MENU_NONE        = 0,
-    MENU_PROPERTY    = 1,
-    MENU_STYLE       = 2,
-    MENU_GARAGE_MGMT = 3,
-    MENU_WARDROBE    = 4,
-    MENU_MAILBOX     = 5,
-    MENU_MAIL_DETAIL = 6,
+    MENU_NONE          = 0,
+    MENU_PROPERTY      = 1,
+    MENU_STYLE         = 2,
+    MENU_GARAGE_MGMT   = 3,  // Danh sach 6 / 10 xe + camera xoay theo o
+    MENU_GARAGE_OPT    = 4,  // Move / Lay xe / Doi bien so / Xoa xe
+    MENU_GARAGE_MOVE   = 5,  // Chon o moi de chuyen / hoan doi
+    MENU_WARDROBE      = 6,
+    MENU_MAILBOX       = 7,
+    MENU_MAIL_DETAIL   = 8,
+    MENU_MECHANIC_PROP = 9,  // Chon nha co xe (Mechanic)
+    MENU_MECHANIC_CAR  = 10, // Chon xe de tho giao den duong <= 50m
+    MENU_INSURANCE     = 11, // Mors Mutual Insurance ($500)
+    MENU_PHONE         = 12, // Dien thoai F5 (0x74): 3 danh ba iFruit
+    MENU_D8_PHONE      = 13, // Dynasty 8 tu dien thoai (Mua / Ban)
+    MENU_D8_BUY        = 14, // Danh sach nha chua mua
+    MENU_D8_SELL       = 15, // Danh sach nha da mua (ban lai)
 };
 
 struct WardrobeSlot {
     const char* label;
-    bool isProp;   // true = prop (mu/kinh), false = component (ao/quan/giay...)
+    bool isProp;
     int  slotId;
 };
 
@@ -282,6 +316,8 @@ static const WardrobeSlot kWardrobeSlots[8] = {
 
 static MenuMode g_MenuMode          = MENU_NONE;
 static int      g_SelectedIdx       = -1;
+static int      g_SelectedSlot      = -1;
+static int      g_MechPropIdx       = -1;
 static int      g_MenuCursor        = 0;
 static bool     g_InApartment       = false;
 static bool     g_InGarage          = false;
@@ -289,6 +325,10 @@ static int      g_CurrentPropIdx    = -1;
 static int      g_PinnedInteriorId  = 0;
 static int      g_ActiveIplIdx      = -1;
 static bool     g_BannerRequested   = false;
+static bool     g_F5PressedFlag     = false;
+static bool     g_MenuFromPhone     = false;
+static Cam      g_GarageCam         = 0;
+static Vec3f    g_GarageMarkerPos   = { 0.0f, 0.0f, 0.0f };
 static Vehicle  g_SpawnedCars[kMaxCarsPerGarage] = {};
 
 static std::string ResolveChuong2SavePath() {
@@ -343,12 +383,8 @@ static void ShowPhoneEmailToast(const char* sender, const char* subject, const c
     UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
     UI::_ADD_TEXT_COMPONENT_STRING((char*)body);
     UI::_SET_NOTIFICATION_MESSAGE(
-        (char*)"CHAR_DEFAULT",
-        (char*)"CHAR_DEFAULT",
-        TRUE,
-        4, // Icon tin nhan / email
-        (char*)sender,
-        (char*)subject
+        (char*)"CHAR_DEFAULT", (char*)"CHAR_DEFAULT", TRUE, 4,
+        (char*)sender, (char*)subject
     );
     UI::_DRAW_NOTIFICATION(FALSE, TRUE);
 }
@@ -400,6 +436,14 @@ static int GetCurrentCharIndex() {
     return 1;
 }
 
+static int GetCharBlipColor(int charIdx) {
+    // Dung ma mau blip goc SPA II (mechanic.txt & tencar.txt)
+    if (charIdx == 0) return 42; // Michael
+    if (charIdx == 1) return 43; // Franklin
+    if (charIdx == 2) return 44; // Trevor
+    return 66;
+}
+
 static const char* GetCharName(int charIdx) {
     if (charIdx == 0) return "Michael De Santa";
     if (charIdx == 2) return "Trevor Philips";
@@ -432,9 +476,43 @@ static bool CanInteract() {
     return true;
 }
 
+static void DestroyGarageCam() {
+    if (g_GarageCam) {
+        CAM::RENDER_SCRIPT_CAMS(FALSE, TRUE, 350, TRUE, FALSE);
+        CAM::SET_CAM_ACTIVE(g_GarageCam, FALSE);
+        CAM::DESTROY_CAM(g_GarageCam, FALSE);
+        g_GarageCam = 0;
+    }
+}
+
+static void UpdateGarageCamTarget(int propIdx, int slotIdx) {
+    if (propIdx < 0 || propIdx >= kMaxProperties) return;
+    bool isSix = (g_Props[propIdx].garageCapacity == 6);
+    int maxSlots = isSix ? 6 : 10;
+    if (slotIdx < 0 || slotIdx >= maxSlots) slotIdx = 0;
+    const SlotCoord& sc = isSix ? kSixCarSlots[slotIdx] : kTenCarSlots[slotIdx];
+    const Vec3f& camPos = isSix ? kSixCarCamPos : kTenCarCamPos;
+    g_GarageMarkerPos = { sc.x, sc.y, sc.z };
+    if (!g_GarageCam) {
+        g_GarageCam = CAM::CREATE_CAM((char*)"DEFAULT_SCRIPTED_CAMERA", TRUE);
+        if (g_GarageCam) {
+            CAM::SET_CAM_COORD(g_GarageCam, camPos.x, camPos.y, camPos.z);
+            if (!isSix) CAM::SET_CAM_ROT(g_GarageCam, kTenCarCamRot.x, kTenCarCamRot.y, kTenCarCamRot.z, 2);
+            CAM::SET_CAM_FOV(g_GarageCam, 50.0f);
+            CAM::SET_CAM_ACTIVE(g_GarageCam, TRUE);
+            CAM::RENDER_SCRIPT_CAMS(TRUE, TRUE, 400, TRUE, FALSE);
+        }
+    }
+    if (g_GarageCam) {
+        CAM::POINT_CAM_AT_COORD(g_GarageCam, sc.x, sc.y, sc.z + 0.4f);
+    }
+}
+
 static void CloseMenu() {
+    DestroyGarageCam();
     g_MenuMode = MENU_NONE;
     g_MenuCursor = 0;
+    g_MenuFromPhone = false;
     if (g_BannerRequested) {
         GRAPHICS::SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED(kDynastyBannerDict);
         g_BannerRequested = false;
@@ -452,7 +530,7 @@ static void SyncOwnershipToChuong2() {
 }
 
 // ============================================================================
-// HE THONG EMAIL HOP DONG DYNASTY 8 (LUU / TAI / GUI THONG BAO)
+// HE THONG EMAIL HOP DONG DYNASTY 8
 // ============================================================================
 static FILE* OpenMailboxFile(const char* mode) {
     const char* home = std::getenv("HOME");
@@ -479,13 +557,8 @@ static void SaveMailbox() {
         SanitizeCsvField(m.location);
         SanitizeCsvField(m.timestamp);
         std::fprintf(f, "M,%d,%d,%d,%s,%s,%s,%s\n",
-                     m.isPurchase ? 1 : 0,
-                     m.contractSeq,
-                     m.amount,
-                     m.ownerName,
-                     m.propName,
-                     m.location,
-                     m.timestamp);
+                     m.isPurchase ? 1 : 0, m.contractSeq, m.amount,
+                     m.ownerName, m.propName, m.location, m.timestamp);
     }
     std::fclose(f);
 }
@@ -524,11 +597,8 @@ static void LoadMailbox() {
 }
 
 static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurchase, int amount) {
-    // Day mail moi nhat len dau mang
     int limit = (g_MailCount < kMaxMails) ? g_MailCount : (kMaxMails - 1);
-    for (int i = limit; i > 0; --i) {
-        g_Mails[i] = g_Mails[i - 1];
-    }
+    for (int i = limit; i > 0; --i) g_Mails[i] = g_Mails[i - 1];
     if (g_MailCount < kMaxMails) ++g_MailCount;
 
     MailEntry& m = g_Mails[0];
@@ -551,20 +621,15 @@ static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurc
 
     SaveMailbox();
 
-    // Hien thong bao kieu email den trong dien thoai (< 95 ky tu de khong bi GTA cat gia tien)
-    char subject[96];
-    char moneyStr[32];
-    char body[160];
+    char subject[96], moneyStr[32], body[160];
     FormatMoney(m.amount, moneyStr, sizeof(moneyStr));
     if (isPurchase) {
         std::snprintf(subject, sizeof(subject), "Hop dong mua #D8-%04d", m.contractSeq);
-        std::snprintf(body, sizeof(body),
-                      "~g~%s~s~\nChu moi: %s\nGia tri: ~g~$%s~s~",
+        std::snprintf(body, sizeof(body), "~g~%s~s~\nChu moi: %s\nGia tri: ~g~$%s~s~",
                       m.propName, m.ownerName, moneyStr);
     } else {
         std::snprintf(subject, sizeof(subject), "Xac nhan ban #D8-%04d", m.contractSeq);
-        std::snprintf(body, sizeof(body),
-                      "~y~%s~s~\nBen ban: %s\nNhan ve: ~y~+$%s~s~",
+        std::snprintf(body, sizeof(body), "~y~%s~s~\nBen ban: %s\nNhan ve: ~y~+$%s~s~",
                       m.propName, m.ownerName, moneyStr);
     }
     PlaySoundUI("Text_Arrive_Tone", "Phone_SoundSet_Default");
@@ -572,7 +637,7 @@ static void SendPropertyContractMail(const Property& p, int charIdx, bool isPurc
 }
 
 // ============================================================================
-// KHOA VAT LY CONG / CUA GARA KHI CHUA MUA NHA (SUA LOI #2)
+// KHOA VAT LY CONG / CUA GARA KHI CHUA MUA NHA
 // ============================================================================
 static void LockNearbyGateProps(const Vec3f& pos, float radius, bool locked) {
     for (int k = 0; k < kNumGatePropNames; ++k) {
@@ -587,7 +652,6 @@ static void LockNearbyGateProps(const Vec3f& pos, float radius, bool locked) {
 
 // ============================================================================
 // LUU / TAI FILE SAVE V3 (DAY DU MAU RGB, NEON, KHOI LOP, LIVERY, 49 MOD)
-// Tuong thich nguoc V2 va V1
 // ============================================================================
 static FILE* OpenSaveFile(const char* mode) {
     const char* home = std::getenv("HOME");
@@ -613,8 +677,7 @@ static void SaveData() {
             if (!p.cars[s].used) continue;
             const SavedCar& sc = p.cars[s];
             char plate[16];
-            std::strncpy(plate, sc.plate, 15);
-            plate[15] = '\0';
+            std::strncpy(plate, sc.plate, 15); plate[15] = '\0';
             SanitizeCsvField(plate);
             std::fprintf(f,
                 "V3,%d,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
@@ -629,9 +692,7 @@ static void SaveData() {
                 sc.windowTint, sc.wheelType, sc.customWheels ? 1 : 0,
                 sc.livery, sc.plateIndex, sc.turbo ? 1 : 0, sc.xenon ? 1 : 0,
                 plate[0] ? plate : "NONE");
-            for (int m = 0; m < kNumVehicleModSlots; ++m) {
-                std::fprintf(f, ",%d", sc.mods[m]);
-            }
+            for (int m = 0; m < kNumVehicleModSlots; ++m) std::fprintf(f, ",%d", sc.mods[m]);
             std::fprintf(f, "\n");
         }
     }
@@ -658,38 +719,22 @@ static void LoadData() {
             char* tok = std::strtok(line + 3, ",\r\n");
             int vals[33] = {};
             int idx = 0;
-            while (tok && idx < 33) {
-                vals[idx++] = std::atoi(tok);
-                tok = std::strtok(nullptr, ",\r\n");
-            }
-            if (idx < 33) continue;
-            if (ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
+            while (tok && idx < 33) { vals[idx++] = std::atoi(tok); tok = std::strtok(nullptr, ",\r\n"); }
+            if (idx < 33 || ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
             SavedCar& sc = g_Props[ti].cars[ts];
             ResetSavedCar(sc);
-            sc.used               = true;
-            sc.model              = (Hash)model;
-            sc.primaryColor       = vals[3];
-            sc.secondaryColor     = vals[4];
-            sc.pearlColor         = vals[5];
-            sc.wheelColor         = vals[6];
-            sc.hasCustomPrimary   = (vals[7] != 0);
-            sc.cpR = vals[8]; sc.cpG = vals[9]; sc.cpB = vals[10];
-            sc.hasCustomSecondary = (vals[11] != 0);
-            sc.csR = vals[12]; sc.csG = vals[13]; sc.csB = vals[14];
-            sc.tyreSmokeEnabled   = (vals[15] != 0);
-            sc.tsR = vals[16]; sc.tsG = vals[17]; sc.tsB = vals[18];
-            sc.neonEnabled[0]     = (vals[19] != 0);
-            sc.neonEnabled[1]     = (vals[20] != 0);
-            sc.neonEnabled[2]     = (vals[21] != 0);
-            sc.neonEnabled[3]     = (vals[22] != 0);
+            sc.used = true; sc.model = (Hash)model;
+            sc.primaryColor = vals[3]; sc.secondaryColor = vals[4];
+            sc.pearlColor = vals[5]; sc.wheelColor = vals[6];
+            sc.hasCustomPrimary = (vals[7] != 0); sc.cpR = vals[8]; sc.cpG = vals[9]; sc.cpB = vals[10];
+            sc.hasCustomSecondary = (vals[11] != 0); sc.csR = vals[12]; sc.csG = vals[13]; sc.csB = vals[14];
+            sc.tyreSmokeEnabled = (vals[15] != 0); sc.tsR = vals[16]; sc.tsG = vals[17]; sc.tsB = vals[18];
+            sc.neonEnabled[0] = (vals[19] != 0); sc.neonEnabled[1] = (vals[20] != 0);
+            sc.neonEnabled[2] = (vals[21] != 0); sc.neonEnabled[3] = (vals[22] != 0);
             sc.nR = vals[23]; sc.nG = vals[24]; sc.nB = vals[25];
-            sc.windowTint         = vals[26];
-            sc.wheelType          = vals[27];
-            sc.customWheels       = (vals[28] != 0);
-            sc.livery             = vals[29];
-            sc.plateIndex         = vals[30];
-            sc.turbo              = (vals[31] != 0);
-            sc.xenon              = (vals[32] != 0);
+            sc.windowTint = vals[26]; sc.wheelType = vals[27]; sc.customWheels = (vals[28] != 0);
+            sc.livery = vals[29]; sc.plateIndex = vals[30];
+            sc.turbo = (vals[31] != 0); sc.xenon = (vals[32] != 0);
             if (tok) {
                 if (std::strcmp(tok, "NONE") == 0) sc.plate[0] = '\0';
                 else { std::strncpy(sc.plate, tok, 15); sc.plate[15] = '\0'; }
@@ -706,25 +751,15 @@ static void LoadData() {
             char* tok = std::strtok(line + 3, ",\r\n");
             int vals[12] = {};
             int idx = 0;
-            while (tok && idx < 12) {
-                vals[idx++] = std::atoi(tok);
-                tok = std::strtok(nullptr, ",\r\n");
-            }
-            if (idx < 12) continue;
-            if (ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
+            while (tok && idx < 12) { vals[idx++] = std::atoi(tok); tok = std::strtok(nullptr, ",\r\n"); }
+            if (idx < 12 || ti < 0 || ti >= kMaxProperties || ts < 0 || ts >= kMaxCarsPerGarage || model == 0) continue;
             SavedCar& sc = g_Props[ti].cars[ts];
             ResetSavedCar(sc);
-            sc.used           = true;
-            sc.model          = (Hash)model;
-            sc.primaryColor   = vals[3];
-            sc.secondaryColor = vals[4];
-            sc.pearlColor     = vals[5];
-            sc.wheelColor     = vals[6];
-            sc.windowTint     = vals[7];
-            sc.wheelType      = vals[8];
-            sc.plateIndex     = vals[9];
-            sc.turbo          = (vals[10] != 0);
-            sc.xenon          = (vals[11] != 0);
+            sc.used = true; sc.model = (Hash)model;
+            sc.primaryColor = vals[3]; sc.secondaryColor = vals[4];
+            sc.pearlColor = vals[5]; sc.wheelColor = vals[6];
+            sc.windowTint = vals[7]; sc.wheelType = vals[8];
+            sc.plateIndex = vals[9]; sc.turbo = (vals[10] != 0); sc.xenon = (vals[11] != 0);
             if (tok) {
                 if (std::strcmp(tok, "NONE") == 0) sc.plate[0] = '\0';
                 else { std::strncpy(sc.plate, tok, 15); sc.plate[15] = '\0'; }
@@ -742,11 +777,8 @@ static void LoadData() {
                 i >= 0 && i < kMaxProperties && s >= 0 && s < kMaxCarsPerGarage && model != 0) {
                 SavedCar& sc = g_Props[i].cars[s];
                 ResetSavedCar(sc);
-                sc.used = true;
-                sc.model = (Hash)model;
-                sc.primaryColor = c1;
-                sc.secondaryColor = c2;
-                sc.pearlColor = c1;
+                sc.used = true; sc.model = (Hash)model;
+                sc.primaryColor = c1; sc.secondaryColor = c2; sc.pearlColor = c1;
                 if (std::strcmp(plate, "NONE") == 0) sc.plate[0] = '\0';
                 else { std::strncpy(sc.plate, plate, 15); sc.plate[15] = '\0'; }
             }
@@ -756,7 +788,7 @@ static void LoadData() {
 }
 
 // ============================================================================
-// BLIP BAN DO
+// BLIP BAN DO + AN BLIP KHI LAM NHIEM VU (HideBlipsOnMission TU SPA2.TXT)
 // ============================================================================
 static void RefreshBlips() {
     int myChar = GetCurrentCharIndex();
@@ -764,20 +796,32 @@ static void RefreshBlips() {
         Property& p = g_Props[i];
         if (p.blip && UI::DOES_BLIP_EXIST(p.blip)) UI::REMOVE_BLIP(&p.blip);
         p.blip = UI::ADD_BLIP_FOR_COORD(p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
-#if USE_SAFE_BLIP_ICON
         UI::SET_BLIP_SPRITE(p.blip, 40);
-#else
-        UI::SET_BLIP_SPRITE(p.blip, p.ownerChar == myChar ? 40 : 350);
-#endif
         UI::SET_BLIP_SCALE(p.blip, 0.80f);
         UI::SET_BLIP_AS_SHORT_RANGE(p.blip, TRUE);
-        if (p.ownerChar == myChar)  UI::SET_BLIP_COLOUR(p.blip, 2); // Xanh la: da so huu
-        else if (p.ownerChar != -1) UI::SET_BLIP_COLOUR(p.blip, 1); // Do: nhan vat khac
-        else                        UI::SET_BLIP_COLOUR(p.blip, 3); // Xanh duong: dang ban
-
+        if (p.ownerChar == myChar)  UI::SET_BLIP_COLOUR(p.blip, 2);
+        else if (p.ownerChar != -1) UI::SET_BLIP_COLOUR(p.blip, 1);
+        else                        UI::SET_BLIP_COLOUR(p.blip, 3);
         UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
         UI::_ADD_TEXT_COMPONENT_STRING((char*)p.name);
         UI::END_TEXT_COMMAND_SET_BLIP_NAME(p.blip);
+    }
+}
+
+static void UpdateMissionAndVehicleBlips(Ped ped, bool inVeh) {
+    const int alpha = GAMEPLAY::GET_MISSION_FLAG() ? 0 : 255;
+    for (int i = 0; i < kMaxProperties; ++i) {
+        if (g_Props[i].blip && UI::DOES_BLIP_EXIST(g_Props[i].blip)) {
+            UI::SET_BLIP_ALPHA(g_Props[i].blip, alpha);
+        }
+    }
+    Vehicle curVeh = inVeh ? PED::GET_VEHICLE_PED_IS_IN(ped, FALSE) : 0;
+    for (int i = 0; i < kMaxOutVehicles; ++i) {
+        OutVehicle& ov = g_OutVehs[i];
+        if (!ov.used || !ov.blip || !UI::DOES_BLIP_EXIST(ov.blip)) continue;
+        if (!ov.handle || !ENTITY::DOES_ENTITY_EXIST(ov.handle)) continue;
+        const bool isInside = (inVeh && curVeh == ov.handle);
+        UI::SET_BLIP_ALPHA(ov.blip, isInside ? 0 : 255);
     }
 }
 
@@ -786,9 +830,7 @@ static void RefreshBlips() {
 // ============================================================================
 static void UnloadAllPenthouseIpls() {
     for (int i = 0; i < kNumPenthouseStyles; ++i) {
-        if (STREAMING::IS_IPL_ACTIVE((char*)kPenthouseIpls[i])) {
-            STREAMING::REMOVE_IPL((char*)kPenthouseIpls[i]);
-        }
+        if (STREAMING::IS_IPL_ACTIVE((char*)kPenthouseIpls[i])) STREAMING::REMOVE_IPL((char*)kPenthouseIpls[i]);
     }
     g_ActiveIplIdx = -1;
 }
@@ -811,6 +853,16 @@ static void ClearGarageCars() {
     }
 }
 
+static void ClearOutVehicles() {
+    for (int i = 0; i < kMaxOutVehicles; ++i) {
+        if (g_OutVehs[i].blip && UI::DOES_BLIP_EXIST(g_OutVehs[i].blip)) UI::REMOVE_BLIP(&g_OutVehs[i].blip);
+        if (g_OutVehs[i].handle && ENTITY::DOES_ENTITY_EXIST(g_OutVehs[i].handle)) {
+            VEHICLE::DELETE_VEHICLE(&g_OutVehs[i].handle);
+        }
+        std::memset(&g_OutVehs[i], 0, sizeof(OutVehicle));
+    }
+}
+
 static void LoadInteriorAt(const Vec3f& pos, int iplIdxToLoad) {
     ReleaseActiveInterior();
     if (iplIdxToLoad >= 0 && iplIdxToLoad < kNumPenthouseStyles) {
@@ -822,13 +874,10 @@ static void LoadInteriorAt(const Vec3f& pos, int iplIdxToLoad) {
     int id = INTERIOR::GET_INTERIOR_AT_COORDS(pos.x, pos.y, pos.z);
     if (id != 0) {
         g_PinnedInteriorId = id;
-        INTERIOR::_0x2CA429C029CCF247(id); // PIN_INTERIOR_IN_MEMORY
+        INTERIOR::_0x2CA429C029CCF247(id);
         INTERIOR::REFRESH_INTERIOR(id);
         int tries = 0;
-        while (!INTERIOR::IS_INTERIOR_READY(id) && tries < 40) {
-            scriptWait(25);
-            ++tries;
-        }
+        while (!INTERIOR::IS_INTERIOR_READY(id) && tries < 40) { scriptWait(25); ++tries; }
     }
 }
 
@@ -847,7 +896,6 @@ static void EnterApartment(int idx) {
 
     ENTITY::FREEZE_ENTITY_POSITION(ped, TRUE);
     LoadInteriorAt(p.aptInPos, p.supportsIpl ? p.styleIdx : -1);
-
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.aptInPos.x, p.aptInPos.y, p.aptInPos.z + 0.35f, FALSE, FALSE, FALSE);
     ENTITY::SET_ENTITY_HEADING(ped, 0.0f);
 
@@ -857,10 +905,10 @@ static void EnterApartment(int idx) {
         scriptWait(25);
         ++tries;
     }
+
     ENTITY::FREEZE_ENTITY_POSITION(ped, FALSE);
     g_InApartment = true;
     g_CurrentPropIdx = idx;
-
     scriptWait(100);
     CAM::DO_SCREEN_FADE_IN(300);
     ShowNotification("~g~Da vao can ho.");
@@ -880,7 +928,6 @@ static void ExitApartment() {
     STREAMING::REQUEST_COLLISION_AT_COORD(p.buildOutPos.x, p.buildOutPos.y, p.buildOutPos.z);
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.buildOutPos.x, p.buildOutPos.y, p.buildOutPos.z + 0.3f, FALSE, FALSE, FALSE);
     ENTITY::SET_ENTITY_HEADING(ped, p.buildOutH);
-
     ReleaseActiveInterior();
     scriptWait(120);
 
@@ -915,7 +962,7 @@ static void ApplyPenthouseStyle(int propIdx, int newStyleIdx) {
 }
 
 // ============================================================================
-// GARAGE 10 / 6 XE (KHOI PHUC DAY DU MAU + RGB + NEON + KHOI LOP + 49 MOD)
+// GARAGE V3 + THEO DOI XE CA NHAN + MECHANIC + BAO HIEM MORS MUTUAL
 // ============================================================================
 static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, float h) {
     if (!sc.used || sc.model == 0) return 0;
@@ -923,10 +970,7 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
 
     STREAMING::REQUEST_MODEL(sc.model);
     int tries = 0;
-    while (!STREAMING::HAS_MODEL_LOADED(sc.model) && tries < 50) {
-        scriptWait(20);
-        ++tries;
-    }
+    while (!STREAMING::HAS_MODEL_LOADED(sc.model) && tries < 50) { scriptWait(20); ++tries; }
     if (!STREAMING::HAS_MODEL_LOADED(sc.model)) return 0;
 
     Vehicle v = VEHICLE::CREATE_VEHICLE(sc.model, x, y, z + 0.3f, h, FALSE, TRUE);
@@ -935,15 +979,13 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
         VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v);
         VEHICLE::SET_VEHICLE_COLOURS(v, sc.primaryColor, sc.secondaryColor);
         VEHICLE::SET_VEHICLE_EXTRA_COLOURS(v, sc.pearlColor, sc.wheelColor);
-
         if (sc.hasCustomPrimary)   VEHICLE::SET_VEHICLE_CUSTOM_PRIMARY_COLOUR(v, sc.cpR, sc.cpG, sc.cpB);
         if (sc.hasCustomSecondary) VEHICLE::SET_VEHICLE_CUSTOM_SECONDARY_COLOUR(v, sc.csR, sc.csG, sc.csB);
-
-        if (sc.windowTint >= 0) VEHICLE::SET_VEHICLE_WINDOW_TINT(v, sc.windowTint);
-        if (sc.wheelType >= 0)  VEHICLE::SET_VEHICLE_WHEEL_TYPE(v, sc.wheelType);
-        if (sc.livery >= 0)     VEHICLE::SET_VEHICLE_LIVERY(v, sc.livery);
+        if (sc.windowTint >= 0)    VEHICLE::SET_VEHICLE_WINDOW_TINT(v, sc.windowTint);
+        if (sc.wheelType >= 0)     VEHICLE::SET_VEHICLE_WHEEL_TYPE(v, sc.wheelType);
+        if (sc.livery >= 0)        VEHICLE::SET_VEHICLE_LIVERY(v, sc.livery);
         VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(v, sc.plateIndex);
-        if (sc.plate[0] != '\0') VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT(v, (char*)sc.plate);
+        if (sc.plate[0] != '\0')   VEHICLE::SET_VEHICLE_NUMBER_PLATE_TEXT(v, (char*)sc.plate);
 
         for (int m = 0; m < kNumVehicleModSlots; ++m) {
             if (m == 18)      VEHICLE::TOGGLE_VEHICLE_MOD(v, 18, sc.turbo ? TRUE : FALSE);
@@ -952,19 +994,70 @@ static Vehicle SpawnSavedCar(const SavedCar& sc, float x, float y, float z, floa
             else if (m == 23 && sc.mods[m] >= 0) VEHICLE::SET_VEHICLE_MOD(v, 23, sc.mods[m], sc.customWheels ? TRUE : FALSE);
             else if (sc.mods[m] >= 0) VEHICLE::SET_VEHICLE_MOD(v, m, sc.mods[m], FALSE);
         }
-
-        if (sc.tyreSmokeEnabled) {
-            VEHICLE::SET_VEHICLE_TYRE_SMOKE_COLOR(v, sc.tsR, sc.tsG, sc.tsB);
-        }
-        for (int n = 0; n < 4; ++n) {
-            VEHICLE::_SET_VEHICLE_NEON_LIGHT_ENABLED(v, n, sc.neonEnabled[n] ? TRUE : FALSE);
-        }
+        if (sc.tyreSmokeEnabled) VEHICLE::SET_VEHICLE_TYRE_SMOKE_COLOR(v, sc.tsR, sc.tsG, sc.tsB);
+        for (int n = 0; n < 4; ++n) VEHICLE::_SET_VEHICLE_NEON_LIGHT_ENABLED(v, n, sc.neonEnabled[n] ? TRUE : FALSE);
         VEHICLE::_SET_VEHICLE_NEON_LIGHTS_COLOUR(v, sc.nR, sc.nG, sc.nB);
-
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
     }
     STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(sc.model);
     return v;
+}
+
+static void RegisterOutVehicle(Vehicle v, int propIdx, int slotIdx, int ownerChar, const SavedCar& sc) {
+    int freeIdx = -1;
+    for (int i = 0; i < kMaxOutVehicles; ++i) {
+        if (!g_OutVehs[i].used) { freeIdx = i; break; }
+    }
+    if (freeIdx == -1) freeIdx = 0;
+    if (g_OutVehs[freeIdx].blip && UI::DOES_BLIP_EXIST(g_OutVehs[freeIdx].blip)) {
+        UI::REMOVE_BLIP(&g_OutVehs[freeIdx].blip);
+    }
+    OutVehicle& ov = g_OutVehs[freeIdx];
+    ov.used = true;
+    ov.propIdx = propIdx;
+    ov.slotIdx = slotIdx;
+    ov.ownerChar = ownerChar;
+    ov.handle = v;
+    ov.snapshot = sc;
+    ov.blip = UI::ADD_BLIP_FOR_ENTITY(v);
+    if (ov.blip && UI::DOES_BLIP_EXIST(ov.blip)) {
+        UI::SET_BLIP_SPRITE(ov.blip, 225); // Personal vehicle car blip
+        UI::SET_BLIP_COLOUR(ov.blip, GetCharBlipColor(ownerChar));
+        UI::SET_BLIP_AS_SHORT_RANGE(ov.blip, TRUE);
+        UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)(sc.plate[0] ? sc.plate : "Xe ca nhan"));
+        UI::END_TEXT_COMMAND_SET_BLIP_NAME(ov.blip);
+    }
+}
+
+static int FindOutVehicleIndex(int propIdx, int slotIdx) {
+    for (int i = 0; i < kMaxOutVehicles; ++i) {
+        OutVehicle& ov = g_OutVehs[i];
+        if (ov.used && ov.propIdx == propIdx && ov.slotIdx == slotIdx) {
+            if (ov.handle && ENTITY::DOES_ENTITY_EXIST(ov.handle)) return i;
+        }
+    }
+    return -1;
+}
+
+static bool IsGarageVehicleDeadInWorld(int propIdx, int slotIdx) {
+    int idx = FindOutVehicleIndex(propIdx, slotIdx);
+    if (idx < 0) return false;
+    return ENTITY::IS_ENTITY_DEAD(g_OutVehs[idx].handle) != FALSE;
+}
+
+static void ReloadGarageSpawnedCars(int idx) {
+    if (idx < 0 || idx >= kMaxProperties) return;
+    Property& p = g_Props[idx];
+    bool isSix = (p.garageCapacity == 6);
+    const SlotCoord* slots = isSix ? kSixCarSlots : kTenCarSlots;
+    ClearGarageCars();
+    for (int s = 0; s < p.garageCapacity; ++s) {
+        // Chuan tencar.txt L370: chi spawn xe chua ton tai ngoai map
+        if (p.cars[s].used && FindOutVehicleIndex(idx, s) < 0) {
+            g_SpawnedCars[s] = SpawnSavedCar(p.cars[s], slots[s].x, slots[s].y, slots[s].z, slots[s].h);
+        }
+    }
 }
 
 static void EnterGarage(int idx) {
@@ -984,17 +1077,10 @@ static void EnterGarage(int idx) {
     bool isSix = (p.garageCapacity == 6);
     const Vec3f& center = isSix ? kSixCarCenter : kTenCarCenter;
     const SlotCoord& sp = isSix ? kSixCarSpawn  : kTenCarSpawn;
-    const SlotCoord* slots = isSix ? kSixCarSlots : kTenCarSlots;
 
     ENTITY::FREEZE_ENTITY_POSITION(ped, TRUE);
     LoadInteriorAt(center, -1);
-    ClearGarageCars();
-
-    for (int s = 0; s < p.garageCapacity; ++s) {
-        if (p.cars[s].used) {
-            g_SpawnedCars[s] = SpawnSavedCar(p.cars[s], slots[s].x, slots[s].y, slots[s].z, slots[s].h);
-        }
-    }
+    ReloadGarageSpawnedCars(idx);
 
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, sp.x, sp.y, sp.z + 0.3f, FALSE, FALSE, FALSE);
     ENTITY::SET_ENTITY_HEADING(ped, sp.h);
@@ -1011,19 +1097,19 @@ static void ExitGarage(int driveOutSlot) {
     if (!g_InGarage || g_CurrentPropIdx < 0) return;
     Property& p = g_Props[g_CurrentPropIdx];
     Ped ped = PLAYER::PLAYER_PED_ID();
+    int myChar = GetCurrentCharIndex();
 
     SavedCar outCar = {};
     bool driving = (driveOutSlot >= 0 && driveOutSlot < p.garageCapacity && p.cars[driveOutSlot].used);
     if (driving) {
+        // Chuan tencar.txt L618-652: GIU NGUYEN ban goc xe trong Garage, clone ra outVehicleList
         outCar = p.cars[driveOutSlot];
-        ResetSavedCar(p.cars[driveOutSlot]);
-        SaveData();
     }
 
     CloseMenu();
     PlaySoundUI("GARAGE_DOOR_CLOSE", "MP_PROPERTIES_ELEVATOR_DOORS");
-    CAM::DO_SCREEN_FADE_OUT(250);
-    scriptWait(280);
+    CAM::DO_SCREEN_FADE_OUT(kFadeMs);
+    scriptWait(kGarageExitWaitMs);
 
     ClearGarageCars();
     ReleaseActiveInterior();
@@ -1032,7 +1118,8 @@ static void ExitGarage(int driveOutSlot) {
         Vehicle v = SpawnSavedCar(outCar, p.garOutPos.x, p.garOutPos.y, p.garOutPos.z, p.garOutH);
         if (v && ENTITY::DOES_ENTITY_EXIST(v)) {
             PED::SET_PED_INTO_VEHICLE(ped, v, -1);
-            ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(&v);
+            VEHICLE::SET_VEHICLE_ENGINE_ON(v, TRUE, TRUE, FALSE);
+            RegisterOutVehicle(v, g_CurrentPropIdx, driveOutSlot, myChar, outCar);
         } else {
             ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, p.garOutPos.x, p.garOutPos.y, p.garOutPos.z + 0.3f, FALSE, FALSE, FALSE);
         }
@@ -1043,8 +1130,8 @@ static void ExitGarage(int driveOutSlot) {
 
     g_InGarage = false;
     g_CurrentPropIdx = -1;
-    scriptWait(120);
-    CAM::DO_SCREEN_FADE_IN(300);
+    scriptWait(kGarageExitWaitMs);
+    CAM::DO_SCREEN_FADE_IN(kFadeMs);
 }
 
 static void StoreCurrentVehicle(int idx) {
@@ -1072,16 +1159,11 @@ static void StoreCurrentVehicle(int idx) {
 
     sc.hasCustomPrimary = (VEHICLE::GET_IS_VEHICLE_PRIMARY_COLOUR_CUSTOM(veh) != FALSE);
     if (sc.hasCustomPrimary) VEHICLE::GET_VEHICLE_CUSTOM_PRIMARY_COLOUR(veh, &sc.cpR, &sc.cpG, &sc.cpB);
-
     sc.hasCustomSecondary = (VEHICLE::GET_IS_VEHICLE_SECONDARY_COLOUR_CUSTOM(veh) != FALSE);
     if (sc.hasCustomSecondary) VEHICLE::GET_VEHICLE_CUSTOM_SECONDARY_COLOUR(veh, &sc.csR, &sc.csG, &sc.csB);
-
     sc.tyreSmokeEnabled = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 20) != FALSE);
     if (sc.tyreSmokeEnabled) VEHICLE::GET_VEHICLE_TYRE_SMOKE_COLOR(veh, &sc.tsR, &sc.tsG, &sc.tsB);
-
-    for (int n = 0; n < 4; ++n) {
-        sc.neonEnabled[n] = (VEHICLE::_IS_VEHICLE_NEON_LIGHT_ENABLED(veh, n) != FALSE);
-    }
+    for (int n = 0; n < 4; ++n) sc.neonEnabled[n] = (VEHICLE::_IS_VEHICLE_NEON_LIGHT_ENABLED(veh, n) != FALSE);
     VEHICLE::_GET_VEHICLE_NEON_LIGHTS_COLOUR(veh, &sc.nR, &sc.nG, &sc.nB);
 
     sc.windowTint   = VEHICLE::GET_VEHICLE_WINDOW_TINT(veh);
@@ -1091,17 +1173,18 @@ static void StoreCurrentVehicle(int idx) {
     sc.plateIndex   = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT_INDEX(veh);
     sc.turbo        = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 18) != FALSE);
     sc.xenon        = (VEHICLE::IS_TOGGLE_MOD_ON(veh, 22) != FALSE);
-    for (int m = 0; m < kNumVehicleModSlots; ++m) {
-        sc.mods[m] = VEHICLE::GET_VEHICLE_MOD(veh, m);
-    }
+    for (int m = 0; m < kNumVehicleModSlots; ++m) sc.mods[m] = VEHICLE::GET_VEHICLE_MOD(veh, m);
 
     const char* plate = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT(veh);
-    if (plate) {
-        std::strncpy(sc.plate, plate, 15);
-        sc.plate[15] = '\0';
-        SanitizeCsvField(sc.plate);
-    } else {
-        sc.plate[0] = '\0';
+    if (plate) { std::strncpy(sc.plate, plate, 15); sc.plate[15] = '\0'; SanitizeCsvField(sc.plate); }
+    else sc.plate[0] = '\0';
+
+    // Neu xe nay dang co blip ngoai map thi go bo
+    for (int i = 0; i < kMaxOutVehicles; ++i) {
+        if (g_OutVehs[i].used && g_OutVehs[i].handle == veh) {
+            if (g_OutVehs[i].blip && UI::DOES_BLIP_EXIST(g_OutVehs[i].blip)) UI::REMOVE_BLIP(&g_OutVehs[i].blip);
+            std::memset(&g_OutVehs[i], 0, sizeof(OutVehicle));
+        }
     }
 
     AI::TASK_LEAVE_VEHICLE(ped, veh, 16);
@@ -1111,8 +1194,87 @@ static void StoreCurrentVehicle(int idx) {
     EnterGarage(idx);
 }
 
+// MECHANIC: Giao xe V3 toi duong gan nhat (<= 50m) - bam sat mechanic.txt
+static void DeliverVehicleByMechanic(int propIdx, int slotIdx) {
+    if (propIdx < 0 || propIdx >= kMaxProperties) return;
+    Property& p = g_Props[propIdx];
+    if (slotIdx < 0 || slotIdx >= p.garageCapacity || !p.cars[slotIdx].used) return;
+
+    Ped ped = PLAYER::PLAYER_PED_ID();
+    Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+    Vector3 nodePos = pp;
+    float nodeHeading = ENTITY::GET_ENTITY_HEADING(ped);
+    BOOL found = PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(pp.x, pp.y, pp.z, &nodePos, &nodeHeading, 1, 3.0f, 0.0f);
+    if (!found || DistSq(pp.x, pp.y, pp.z, nodePos.x, nodePos.y, nodePos.z) > 50.0f * 50.0f) {
+        ShowNotification("~r~Mechanic: Khong tim thay duong gan ban (<=50m) de giao xe!");
+        PlaySoundUI("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+        return;
+    }
+
+    // Chuan mechanic.txt L399-407: chan giao xe da no
+    if (IsGarageVehicleDeadInWorld(propIdx, slotIdx)) {
+        ShowNotification("~r~Mechanic: Xe da bi pha huy! Hay goi Mors Mutual ($500).");
+        PlaySoundUI("ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+        return;
+    }
+
+    // Chuan mechanic.txt L459-466: xoa xe NPC chan cho trong ban kinh 5m
+    Vehicle blocker = VEHICLE::GET_CLOSEST_VEHICLE(nodePos.x, nodePos.y, nodePos.z, 5.0f, 0, 70);
+    if (blocker && ENTITY::DOES_ENTITY_EXIST(blocker) && !ENTITY::IS_ENTITY_A_MISSION_ENTITY(blocker)) {
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(blocker, TRUE, TRUE);
+        VEHICLE::DELETE_VEHICLE(&blocker);
+    }
+
+    // Chuan mechanic.txt L467-471: neu xe dang ton tai ngoai map thi teleport lai thay vi spawn trung
+    int existIdx = FindOutVehicleIndex(propIdx, slotIdx);
+    if (existIdx >= 0) {
+        Vehicle ev = g_OutVehs[existIdx].handle;
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ev, nodePos.x, nodePos.y, nodePos.z + 0.5f, FALSE, FALSE, FALSE);
+        ENTITY::SET_ENTITY_HEADING(ev, nodeHeading);
+        VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(ev);
+        ShowNotification("~g~Mechanic: Da dua xe cua ban toi duong gan nhat!");
+        PlaySoundUI("Text_Arrive_Tone", "Phone_SoundSet_Default");
+        return;
+    }
+
+    const SavedCar& sc = p.cars[slotIdx];
+    Vehicle v = SpawnSavedCar(sc, nodePos.x, nodePos.y, nodePos.z, nodeHeading);
+    if (v && ENTITY::DOES_ENTITY_EXIST(v)) {
+        VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v);
+        RegisterOutVehicle(v, propIdx, slotIdx, GetCurrentCharIndex(), sc);
+        ShowNotification("~g~Mechanic: Xe cua ban da duoc giao toi gan do!");
+        PlaySoundUI("Text_Arrive_Tone", "Phone_SoundSet_Default");
+    } else {
+        ShowNotification("~r~Khong the giao xe luc nay.");
+    }
+}
+
+static void EditGaragePlate(int propIdx, int slotIdx) {
+    if (propIdx < 0 || propIdx >= kMaxProperties) return;
+    Property& p = g_Props[propIdx];
+    if (slotIdx < 0 || slotIdx >= p.garageCapacity || !p.cars[slotIdx].used) return;
+
+    GAMEPLAY::DISPLAY_ONSCREEN_KEYBOARD(1, (char*)"FMMC_KEY_TIP8", (char*)"", (char*)p.cars[slotIdx].plate, (char*)"", (char*)"", (char*)"", 8);
+    while (GAMEPLAY::UPDATE_ONSCREEN_KEYBOARD() == 0) scriptWait(0);
+    if (GAMEPLAY::UPDATE_ONSCREEN_KEYBOARD() == 1) {
+        const char* txt = GAMEPLAY::GET_ONSCREEN_KEYBOARD_RESULT();
+        if (txt && txt[0] != '\0') {
+            std::strncpy(p.cars[slotIdx].plate, txt, 8);
+            p.cars[slotIdx].plate[8] = '\0';
+            for (int k = 0; p.cars[slotIdx].plate[k] != '\0'; ++k) {
+                char c = p.cars[slotIdx].plate[k];
+                if (c >= 'a' && c <= 'z') p.cars[slotIdx].plate[k] = (char)(c - 32);
+            }
+            SanitizeCsvField(p.cars[slotIdx].plate);
+            SaveData();
+            ReloadGarageSpawnedCars(propIdx);
+            ShowNotification("~g~Da cap nhat bien so xe!");
+        }
+    }
+}
+
 // ============================================================================
-// GIUONG NGU (HOI MAU + TUA 6 GIO + GIAM STRESS)
+// GIUONG NGU & TU DO GOC THEO NHAN VAT
 // ============================================================================
 static void SleepOnBed() {
     Ped ped = PLAYER::PLAYER_PED_ID();
@@ -1128,9 +1290,6 @@ static void SleepOnBed() {
     ShowNotification("~g~Da nghi ngoi +6 gio — Day mau & het stress!");
 }
 
-// ============================================================================
-// TU DO GOC THEO NHAN VAT (MICHAEL / FRANKLIN / TREVOR)
-// ============================================================================
 static void CycleWardrobeSlot(Ped ped, int rowIdx, int dir) {
     if (rowIdx < 0 || rowIdx >= 8) return;
     const WardrobeSlot& ws = kWardrobeSlots[rowIdx];
@@ -1153,7 +1312,7 @@ static void CycleWardrobeSlot(Ped ped, int rowIdx, int dir) {
 }
 
 // ============================================================================
-// MENU DYNASTY 8 (ANH GOC) + IPL + GARAGE + TU DO + HOP THU HOP DONG
+// HE THONG VE MENU (DYNASTY 8 + GARAGE 3 TANG + MECHANIC + BAO HIEM + EMAIL)
 // ============================================================================
 static void DrawDynastyBanner(float bx, float by, float bw, const char* subtitle) {
     if (!g_BannerRequested) {
@@ -1187,7 +1346,9 @@ static void RenderMenu() {
     const float bx = 0.50f, by = 0.14f, bw = 0.46f;
     const float rowStart = by + 0.118f;
     const float rowStep  = 0.036f;
+    const int myChar = GetCurrentCharIndex();
 
+    // --- MENU HOP THU HOP DONG ---
     if (g_MenuMode == MENU_MAILBOX) {
         char sub[64];
         std::snprintf(sub, sizeof(sub), "Hop thu Dynasty 8 (%d hop dong)", g_MailCount);
@@ -1196,86 +1357,298 @@ static void RenderMenu() {
         if (g_MailCount <= 0) {
             DrawMenuRow(bx, rowStart, bw, "Chua co hop dong mua/ban nao.", false);
             DrawMenuRow(bx, rowStart + rowStep, bw, "Quay lai", true);
-            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) ||
-                CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-                g_MenuMode = MENU_PROPERTY;
-                g_MenuCursor = 0;
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+                g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0;
             }
             return;
         }
-
-        const int maxVisible = (g_MailCount < 8) ? g_MailCount : 8;
-        for (int i = 0; i < maxVisible; ++i) {
+        const int maxVis = (g_MailCount < 8) ? g_MailCount : 8;
+        for (int i = 0; i < maxVis; ++i) {
             const MailEntry& m = g_Mails[i];
-            char row[96];
-            std::snprintf(row, sizeof(row), "[%s] #D8-%04d %s ($%d)",
-                          m.isPurchase ? "MUA" : "BAN",
-                          m.contractSeq, m.propName, m.amount);
+            char row[96], mStr[32];
+            FormatMoney(m.amount, mStr, sizeof(mStr));
+            std::snprintf(row, sizeof(row), "[%s] #D8-%04d %s ($%s)", m.isPurchase ? "MUA" : "BAN", m.contractSeq, m.propName, mStr);
             DrawMenuRow(bx, rowStart + i * rowStep, bw, row, g_MenuCursor == i);
         }
-        DrawMenuRow(bx, rowStart + maxVisible * rowStep, bw, "Quay lai", g_MenuCursor == maxVisible);
-
-        const int totalRows = maxVisible + 1;
+        DrawMenuRow(bx, rowStart + maxVis * rowStep, bw, "Quay lai", g_MenuCursor == maxVis);
+        const int totalRows = maxVis + 1;
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-            if (g_MenuCursor < maxVisible) {
-                g_SelectedMailIdx = g_MenuCursor;
-                g_MenuMode = MENU_MAIL_DETAIL;
-                PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-            } else {
-                g_MenuMode = MENU_PROPERTY;
-                g_MenuCursor = 0;
-            }
+            if (g_MenuCursor < maxVis) { g_SelectedMailIdx = g_MenuCursor; g_MenuMode = MENU_MAIL_DETAIL; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
         }
         return;
     }
 
     if (g_MenuMode == MENU_MAIL_DETAIL) {
-        if (g_SelectedMailIdx < 0 || g_SelectedMailIdx >= g_MailCount) {
-            g_MenuMode = MENU_MAILBOX;
-            return;
-        }
+        if (g_SelectedMailIdx < 0 || g_SelectedMailIdx >= g_MailCount) { g_MenuMode = MENU_MAILBOX; return; }
         const MailEntry& m = g_Mails[g_SelectedMailIdx];
-        char sub[64];
-        std::snprintf(sub, sizeof(sub), "%s #D8-%04d",
-                      m.isPurchase ? "HOP DONG MUA BAN" : "XAC NHAN CHUYEN NHUONG",
-                      m.contractSeq);
+        char sub[64], mStr[32];
+        FormatMoney(m.amount, mStr, sizeof(mStr));
+        std::snprintf(sub, sizeof(sub), "%s #D8-%04d", m.isPurchase ? "HOP DONG MUA BAN" : "XAC NHAN CHUYEN NHUONG", m.contractSeq);
         DrawDynastyBanner(bx, by, bw, sub);
-
         GRAPHICS::DRAW_RECT(bx, rowStart + 0.128f, bw, 0.256f, 12, 16, 22, 235);
-        char line1[96], line2[96], line3[96], line4[112], line5[96], line6[96];
-        std::snprintf(line1, sizeof(line1), "Tu: Dynasty 8 Real Estate <contracts@dynasty8.ls>");
-        std::snprintf(line2, sizeof(line2), "Thoi gian: %s", m.timestamp);
-        std::snprintf(line3, sizeof(line3), "Chu so huu / Nhan vat: %s", m.ownerName);
-        std::snprintf(line4, sizeof(line4), "Tai san: %s", m.propName);
-        std::snprintf(line5, sizeof(line5), "Vi tri: %s", m.location);
-        std::snprintf(line6, sizeof(line6), "Gia tri: $%d  |  %s",
-                      m.amount,
-                      m.isPurchase ? "DA SANG TEN & MO KHOA" : "DA CHUYEN NHUONG");
-
-        DrawText2D(line1, bx - bw * 0.46f, rowStart + 0.012f, 0.27f, 160, 220, 255, 255, 1);
-        DrawText2D(line2, bx - bw * 0.46f, rowStart + 0.044f, 0.27f, 200, 200, 200, 255, 1);
-        DrawText2D(line3, bx - bw * 0.46f, rowStart + 0.080f, 0.29f, 255, 255, 255, 255, 1);
-        DrawText2D(line4, bx - bw * 0.46f, rowStart + 0.114f, 0.29f, 120, 255, 150, 255, 1);
-        DrawText2D(line5, bx - bw * 0.46f, rowStart + 0.148f, 0.26f, 235, 235, 235, 255, 1);
-        DrawText2D(line6, bx - bw * 0.46f, rowStart + 0.186f, 0.29f, 255, 220, 120, 255, 1);
+        char l1[96], l2[96], l3[96], l4[112], l5[112], l6[96];
+        std::snprintf(l1, sizeof(l1), "Tu: Dynasty 8 Real Estate <contracts@dynasty8.ls>");
+        std::snprintf(l2, sizeof(l2), "Thoi gian: %s", m.timestamp);
+        std::snprintf(l3, sizeof(l3), "Chu so huu / Nhan vat: %s", m.ownerName);
+        std::snprintf(l4, sizeof(l4), "Tai san: %s", m.propName);
+        std::snprintf(l5, sizeof(l5), "Vi tri: %s", m.location);
+        std::snprintf(l6, sizeof(l6), "Gia tri: $%s  |  %s", mStr, m.isPurchase ? "DA SANG TEN & MO KHOA" : "DA CHUYEN NHUONG");
+        DrawText2D(l1, bx - bw * 0.46f, rowStart + 0.012f, 0.27f, 160, 220, 255, 255, 1);
+        DrawText2D(l2, bx - bw * 0.46f, rowStart + 0.044f, 0.27f, 200, 200, 200, 255, 1);
+        DrawText2D(l3, bx - bw * 0.46f, rowStart + 0.080f, 0.29f, 255, 255, 255, 255, 1);
+        DrawText2D(l4, bx - bw * 0.46f, rowStart + 0.114f, 0.29f, 120, 255, 150, 255, 1);
+        DrawText2D(l5, bx - bw * 0.46f, rowStart + 0.148f, 0.26f, 235, 235, 235, 255, 1);
+        DrawText2D(l6, bx - bw * 0.46f, rowStart + 0.186f, 0.29f, 255, 220, 120, 255, 1);
         DrawText2D("Bam A/B de quay lai hop thu", bx, rowStart + 0.226f, 0.25f, 180, 180, 180, 255, 0);
-
-        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) ||
-            CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-            g_MenuMode = MENU_MAILBOX;
-            g_MenuCursor = g_SelectedMailIdx;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            g_MenuMode = MENU_MAILBOX; g_MenuCursor = g_SelectedMailIdx;
             PlaySoundUI("BACK", "HUD_FRONTEND_DEFAULT_SOUNDSET");
         }
         return;
     }
 
+    // --- MENU DIEN THOAI F5 (0x74) — 3 DANH BA IFRUIT CHUAN MECHANIC.TXT ---
+    if (g_MenuMode == MENU_PHONE) {
+        DrawDynastyBanner(bx, by, bw, "iFruit — Danh ba Dich vu");
+        const char* items[4] = {
+            "Mechanic (Tho giao xe)",
+            "Mors Mutual Insurance ($500)",
+            "Dynasty 8 Real Estate",
+            "Dong dien thoai"
+        };
+        for (int i = 0; i < 4; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, items[i], g_MenuCursor == i);
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + 4) % 4; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 4; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            g_MenuFromPhone = true;
+            if (g_MenuCursor == 0)      { g_MenuMode = MENU_MECHANIC_PROP; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else if (g_MenuCursor == 1) { g_MenuMode = MENU_INSURANCE; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else if (g_MenuCursor == 2) { g_MenuMode = MENU_D8_PHONE; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else CloseMenu();
+        }
+        return;
+    }
+
+    if (g_MenuMode == MENU_D8_PHONE) {
+        DrawDynastyBanner(bx, by, bw, "Dynasty 8 Real Estate");
+        const char* items[3] = { "Mua bat dong san", "Ban bat dong san (99.5%)", "Quay lai" };
+        for (int i = 0; i < 3; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, items[i], g_MenuCursor == i);
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + 3) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_PHONE; g_MenuCursor = 2; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor == 0)      { g_MenuMode = MENU_D8_BUY; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else if (g_MenuCursor == 1) { g_MenuMode = MENU_D8_SELL; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else { g_MenuMode = MENU_PHONE; g_MenuCursor = 2; }
+        }
+        return;
+    }
+
+    if (g_MenuMode == MENU_D8_BUY) {
+        DrawDynastyBanner(bx, by, bw, "Dynasty 8 — Mua nha");
+        int indices[kMaxProperties]; int count = 0;
+        for (int i = 0; i < kMaxProperties; ++i) {
+            if (g_Props[i].ownerChar == -1) {
+                char row[96], mBuf[32];
+                FormatMoney(g_Props[i].price, mBuf, sizeof(mBuf));
+                std::snprintf(row, sizeof(row), "%s ($%s)", g_Props[i].name, mBuf);
+                DrawMenuRow(bx, rowStart + count * rowStep, bw, row, g_MenuCursor == count);
+                indices[count++] = i;
+            }
+        }
+        DrawMenuRow(bx, rowStart + count * rowStep, bw, "Quay lai", g_MenuCursor == count);
+        int totalRows = count + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_D8_PHONE; g_MenuCursor = 0; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < count) {
+                Property& p = g_Props[indices[g_MenuCursor]];
+                if (GetCharCash(myChar) >= p.price) {
+                    AddCharCash(myChar, -p.price);
+                    p.ownerChar = myChar;
+                    if (p.hasGateLock) {
+                        LockNearbyGateProps(p.gatePos, p.lockZoneRadius, false);
+                        if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, false);
+                        p.lastGateLocked = false;
+                    }
+                    SaveData();
+                    SendPropertyContractMail(p, myChar, true, p.price);
+                    RefreshBlips();
+                    PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
+                } else {
+                    ShowNotification("~r~Khong du tien de mua bat dong san nay!");
+                }
+                CloseMenu();
+            } else { g_MenuMode = MENU_D8_PHONE; g_MenuCursor = 0; }
+        }
+        return;
+    }
+
+    if (g_MenuMode == MENU_D8_SELL) {
+        DrawDynastyBanner(bx, by, bw, "Dynasty 8 — Ban nha");
+        int indices[kMaxProperties]; int count = 0;
+        for (int i = 0; i < kMaxProperties; ++i) {
+            if (g_Props[i].ownerChar == myChar) {
+                int refund = (int)std::llround((double)g_Props[i].price * (double)kSellRefundRate);
+                char row[96], mBuf[32];
+                FormatMoney(refund, mBuf, sizeof(mBuf));
+                std::snprintf(row, sizeof(row), "%s (+$%s)", g_Props[i].name, mBuf);
+                DrawMenuRow(bx, rowStart + count * rowStep, bw, row, g_MenuCursor == count);
+                indices[count++] = i;
+            }
+        }
+        DrawMenuRow(bx, rowStart + count * rowStep, bw, "Quay lai", g_MenuCursor == count);
+        int totalRows = count + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_D8_PHONE; g_MenuCursor = 1; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < count) {
+                Property& p = g_Props[indices[g_MenuCursor]];
+                int refund = (int)std::llround((double)p.price * (double)kSellRefundRate);
+                AddCharCash(myChar, refund);
+                p.ownerChar = -1;
+                if (p.hasGateLock) {
+                    LockNearbyGateProps(p.gatePos, p.lockZoneRadius, true);
+                    if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, true);
+                    p.lastGateLocked = true;
+                }
+                SaveData();
+                RefreshBlips();
+                PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
+                SendPropertyContractMail(p, myChar, false, refund);
+                CloseMenu();
+            } else { g_MenuMode = MENU_D8_PHONE; g_MenuCursor = 1; }
+        }
+        return;
+    }
+
+    // --- MENU MECHANIC (GIAO XE DEN DUONG <= 50m) ---
+    if (g_MenuMode == MENU_MECHANIC_PROP) {
+        DrawDynastyBanner(bx, by, bw, "Mechanic — Chon Garage co xe");
+        int indices[kMaxProperties]; int count = 0;
+        for (int i = 0; i < kMaxProperties; ++i) {
+            if (g_Props[i].ownerChar == myChar && g_Props[i].garageCapacity > 0) {
+                int usedCars = 0;
+                for (int s = 0; s < g_Props[i].garageCapacity; ++s) if (g_Props[i].cars[s].used) ++usedCars;
+                if (usedCars > 0) {
+                    char row[80];
+                    std::snprintf(row, sizeof(row), "%s (%d xe)", g_Props[i].name, usedCars);
+                    DrawMenuRow(bx, rowStart + count * rowStep, bw, row, g_MenuCursor == count);
+                    indices[count++] = i;
+                }
+            }
+        }
+        if (count == 0) {
+            DrawMenuRow(bx, rowStart, bw, "Chua co xe nao trong Garage.", false);
+            DrawMenuRow(bx, rowStart + rowStep, bw, "Quay lai", true);
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+                if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 0; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
+            }
+            return;
+        }
+        DrawMenuRow(bx, rowStart + count * rowStep, bw, "Quay lai", g_MenuCursor == count);
+        int totalRows = count + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 0; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; } }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < count) { g_MechPropIdx = indices[g_MenuCursor]; g_MenuCursor = 0; g_MenuMode = MENU_MECHANIC_CAR; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+            else { if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 0; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; } }
+        }
+        return;
+    }
+
+    if (g_MenuMode == MENU_MECHANIC_CAR) {
+        Property& mp = g_Props[g_MechPropIdx];
+        DrawDynastyBanner(bx, by, bw, "Mechanic — Chon xe giao toi");
+        int slots[kMaxCarsPerGarage]; int count = 0;
+        for (int s = 0; s < mp.garageCapacity; ++s) {
+            if (!mp.cars[s].used) continue;
+            char row[64];
+            bool isDead = IsGarageVehicleDeadInWorld(g_MechPropIdx, s);
+            if (isDead) std::snprintf(row, sizeof(row), "%d. [%s] (DA NO - Goi bao hiem)", s + 1, mp.cars[s].plate[0] ? mp.cars[s].plate : "XE");
+            else        std::snprintf(row, sizeof(row), "%d. Giao xe [%s]", s + 1, mp.cars[s].plate[0] ? mp.cars[s].plate : "KHONG BIEN");
+            DrawMenuRow(bx, rowStart + count * rowStep, bw, row, g_MenuCursor == count);
+            slots[count++] = s;
+        }
+        DrawMenuRow(bx, rowStart + count * rowStep, bw, "Quay lai", g_MenuCursor == count);
+        int totalRows = count + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_MECHANIC_PROP; g_MenuCursor = 0; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < count) { DeliverVehicleByMechanic(g_MechPropIdx, slots[g_MenuCursor]); CloseMenu(); }
+            else { g_MenuMode = MENU_MECHANIC_PROP; g_MenuCursor = 0; }
+        }
+        return;
+    }
+
+    // --- MENU BAO HIEM MORS MUTUAL ($500) ---
+    if (g_MenuMode == MENU_INSURANCE) {
+        DrawDynastyBanner(bx, by, bw, "Mors Mutual Insurance ($500)");
+        int outIdx[kMaxOutVehicles]; int count = 0;
+        for (int i = 0; i < kMaxOutVehicles; ++i) {
+            OutVehicle& ov = g_OutVehs[i];
+            if (!ov.used || ov.ownerChar != myChar) continue;
+            bool dead = (!ov.handle || !ENTITY::DOES_ENTITY_EXIST(ov.handle) || ENTITY::IS_ENTITY_DEAD(ov.handle));
+            if (dead) {
+                char row[80];
+                std::snprintf(row, sizeof(row), "Phuc hoi [%s] ($%d)", ov.snapshot.plate[0] ? ov.snapshot.plate : "XE CA NHAN", kInsuranceFee);
+                DrawMenuRow(bx, rowStart + count * rowStep, bw, row, g_MenuCursor == count);
+                outIdx[count++] = i;
+            }
+        }
+        if (count == 0) {
+            DrawMenuRow(bx, rowStart, bw, "Khong co xe nao can boi thuong.", false);
+            DrawMenuRow(bx, rowStart + rowStep, bw, "Quay lai", true);
+            if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL) || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+                if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 1; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
+            }
+            return;
+        }
+        DrawMenuRow(bx, rowStart + count * rowStep, bw, "Quay lai", g_MenuCursor == count);
+        int totalRows = count + 1;
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 1; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; } }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor < count) {
+                OutVehicle& ov = g_OutVehs[outIdx[g_MenuCursor]];
+                if (ov.propIdx < 0 || ov.propIdx >= kMaxProperties || ov.slotIdx < 0 || ov.slotIdx >= kMaxCarsPerGarage) {
+                    ShowNotification("~r~Du lieu xe khong hop le!");
+                } else if (GetCharCash(myChar) < kInsuranceFee) {
+                    ShowNotification("~r~Khong du $500 de boi thuong xe!");
+                } else {
+                    // Chuan mechanic.txt L549-555: xoa blip, xoa xac xe, tru $500 (ban goc luon nam trong Garage)
+                    Property& p = g_Props[ov.propIdx];
+                    if (!p.cars[ov.slotIdx].used) {
+                        p.cars[ov.slotIdx] = ov.snapshot;
+                        SaveData();
+                    }
+                    AddCharCash(myChar, -kInsuranceFee);
+                    if (ov.blip && UI::DOES_BLIP_EXIST(ov.blip)) UI::REMOVE_BLIP(&ov.blip);
+                    if (ov.handle && ENTITY::DOES_ENTITY_EXIST(ov.handle)) VEHICLE::DELETE_VEHICLE(&ov.handle);
+                    std::memset(&ov, 0, sizeof(OutVehicle));
+                    ShowNotification("~g~Mors Mutual: Xe da san sang trong Garage (-$500)!");
+                }
+                CloseMenu();
+            } else { if (g_MenuFromPhone) { g_MenuMode = MENU_PHONE; g_MenuCursor = 1; } else { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; } }
+        }
+        return;
+    }
+
+    // --- TU DO CA NHAN ---
     if (g_MenuMode == MENU_WARDROBE) {
         Ped ped = PLAYER::PLAYER_PED_ID();
         char title[64];
-        std::snprintf(title, sizeof(title), "Tu do (%s) - Trai/Phai de doi", GetCharName(GetCurrentCharIndex()));
+        std::snprintf(title, sizeof(title), "Tu do (%s) - Trai/Phai de doi", GetCharName(myChar));
         GRAPHICS::DRAW_RECT(bx, by + 0.042f, bw, 0.068f, 24, 34, 48, 240);
         DrawText2D("TU DO CA NHAN", bx, by + 0.020f, 0.44f, 255, 255, 255, 255, 0);
         GRAPHICS::DRAW_RECT(bx, by + 0.095f, bw, 0.032f, 0, 0, 0, 235);
@@ -1292,7 +1665,6 @@ static void RenderMenu() {
         }
         DrawMenuRow(bx, rowStart + 8 * rowStep, bw, "Trang phuc mac dinh", g_MenuCursor == 8);
         DrawMenuRow(bx, rowStart + 9 * rowStep, bw, "Dong tu do", g_MenuCursor == 9);
-
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))    { g_MenuCursor = (g_MenuCursor - 1 + totalRows) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN))  { g_MenuCursor = (g_MenuCursor + 1) % totalRows; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (g_MenuCursor < 8 && CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_LEFT))  { CycleWardrobeSlot(ped, g_MenuCursor, -1); PlaySoundUI("NAV_LEFT_RIGHT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
@@ -1308,21 +1680,20 @@ static void RenderMenu() {
 
     if (g_SelectedIdx < 0 || g_SelectedIdx >= kMaxProperties) return;
     Property& p = g_Props[g_SelectedIdx];
-    int myChar = GetCurrentCharIndex();
     bool owned = (p.ownerChar == myChar);
 
+    // --- MENU DYNASTY 8 CHINH ---
     if (g_MenuMode == MENU_PROPERTY) {
         DrawDynastyBanner(bx, by, bw, p.name);
-        static char mailRow[64];
+        static char mailRow[64], sellRow[64], styleRow[64], buyRow[96], mStr[32];
         std::snprintf(mailRow, sizeof(mailRow), "Hop thu hop dong (%d email)", g_MailCount);
 
         if (!owned) {
-            char buf[96];
-            std::snprintf(buf, sizeof(buf), "Mua can ho ($%d)", p.price);
-            DrawMenuRow(bx, rowStart + 0 * rowStep, bw, buf, g_MenuCursor == 0);
+            FormatMoney(p.price, mStr, sizeof(mStr));
+            std::snprintf(buyRow, sizeof(buyRow), "Mua can ho ($%s)", mStr);
+            DrawMenuRow(bx, rowStart + 0 * rowStep, bw, buyRow, g_MenuCursor == 0);
             DrawMenuRow(bx, rowStart + 1 * rowStep, bw, mailRow, g_MenuCursor == 1);
             DrawMenuRow(bx, rowStart + 2 * rowStep, bw, "Dong menu", g_MenuCursor == 2);
-
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + 3) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 3; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
@@ -1336,8 +1707,7 @@ static void RenderMenu() {
                             if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, false);
                             p.lastGateLocked = false;
                         }
-                        SaveData();
-                        RefreshBlips();
+                        SaveData(); RefreshBlips();
                         PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
                         SendPropertyContractMail(p, myChar, true, p.price);
                     } else {
@@ -1345,39 +1715,32 @@ static void RenderMenu() {
                         ShowNotification("~r~Khong du tien mua can ho nay!");
                     }
                     CloseMenu();
-                } else if (g_MenuCursor == 1) {
-                    g_MenuMode = MENU_MAILBOX;
-                    g_MenuCursor = 0;
-                    PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-                } else {
-                    CloseMenu();
-                }
+                } else if (g_MenuCursor == 1) { g_MenuMode = MENU_MAILBOX; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+                else CloseMenu();
             }
         } else {
-            const char* labels[6];
-            int actions[6]; // 0=Enter, 1=Garage, 2=IPL, 3=Mailbox, 4=Sell, 5=Close
+            const char* labels[8];
+            int actions[8]; // 0=Enter,1=Garage,2=IPL,3=Mechanic,4=Insurance,5=Mailbox,6=Sell,7=Close
             int count = 0;
-
             if (p.useElevator) { labels[count] = "Vao can ho (thang may)"; actions[count++] = 0; }
             else               { labels[count] = "Vao nha (Mo cong / Di qua)"; actions[count++] = 0; }
             if (p.garageCapacity > 0) {
                 labels[count] = (p.garageCapacity == 6) ? "Vao Garage 6 xe" : "Vao Garage 10 xe";
                 actions[count++] = 1;
             }
-            static char styleRow[64];
             if (p.supportsIpl) {
                 std::snprintf(styleRow, sizeof(styleRow), "Doi phong cach IPL (%s)", kPenthouseStyleNames[p.styleIdx]);
-                labels[count] = styleRow;
-                actions[count++] = 2;
+                labels[count] = styleRow; actions[count++] = 2;
             }
-            labels[count] = mailRow; actions[count++] = 3;
-            static char sellRow[64];
-            std::snprintf(sellRow, sizeof(sellRow), "Ban nha (+$%d)", p.price / 2);
-            labels[count] = sellRow; actions[count++] = 4;
-            labels[count] = "Dong menu"; actions[count++] = 5;
+            labels[count] = "Goi tho giao xe (Mechanic)"; actions[count++] = 3;
+            labels[count] = "Bao hiem Mors Mutual ($500)"; actions[count++] = 4;
+            labels[count] = mailRow; actions[count++] = 5;
+            FormatMoney((int)std::llround((double)p.price * (double)kSellRefundRate), mStr, sizeof(mStr));
+            std::snprintf(sellRow, sizeof(sellRow), "Ban nha (+$%s)", mStr);
+            labels[count] = sellRow; actions[count++] = 6;
+            labels[count] = "Dong menu"; actions[count++] = 7;
 
             for (int i = 0; i < count; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, labels[i], g_MenuCursor == i);
-
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + count) % count; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % count; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
@@ -1386,9 +1749,11 @@ static void RenderMenu() {
                 if (act == 0) EnterApartment(g_SelectedIdx);
                 else if (act == 1) EnterGarage(g_SelectedIdx);
                 else if (act == 2) { g_MenuMode = MENU_STYLE; g_MenuCursor = p.styleIdx; }
-                else if (act == 3) { g_MenuMode = MENU_MAILBOX; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
-                else if (act == 4) {
-                    int refund = p.price / 2;
+                else if (act == 3) { g_MenuMode = MENU_MECHANIC_PROP; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+                else if (act == 4) { g_MenuMode = MENU_INSURANCE; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+                else if (act == 5) { g_MenuMode = MENU_MAILBOX; g_MenuCursor = 0; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+                else if (act == 6) {
+                    int refund = (int)std::llround((double)p.price * (double)kSellRefundRate);
                     AddCharCash(myChar, refund);
                     p.ownerChar = -1;
                     if (p.hasGateLock) {
@@ -1396,8 +1761,7 @@ static void RenderMenu() {
                         if (p.garageCapacity > 0) LockNearbyGateProps(p.garInPos, p.lockZoneRadius, true);
                         p.lastGateLocked = true;
                     }
-                    SaveData();
-                    RefreshBlips();
+                    SaveData(); RefreshBlips();
                     PlaySoundUI("PROPERTY_PURCHASE", "HUD_AWARDS");
                     SendPropertyContractMail(p, myChar, false, refund);
                     CloseMenu();
@@ -1414,28 +1778,73 @@ static void RenderMenu() {
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + kNumPenthouseStyles) % kNumPenthouseStyles; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % kNumPenthouseStyles; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_PROPERTY; g_MenuCursor = 0; }
-        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-            ApplyPenthouseStyle(g_SelectedIdx, g_MenuCursor);
-            CloseMenu();
-        }
-    } else if (g_MenuMode == MENU_GARAGE_MGMT) {
-        DrawDynastyBanner(bx, by, bw, "Quan ly xe trong Garage");
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) { ApplyPenthouseStyle(g_SelectedIdx, g_MenuCursor); CloseMenu(); }
+    }
+    // --- QUAN LY GARAGE 3 TANG GOC TENCAR.TXT (Mgmt -> Opt -> Move) ---
+    else if (g_MenuMode == MENU_GARAGE_MGMT) {
+        DrawDynastyBanner(bx, by, bw, "Quan ly xe (Chon o de tuy chinh)");
         int cap = p.garageCapacity;
+        DrawSafeMarker(g_GarageMarkerPos.x, g_GarageMarkerPos.y, g_GarageMarkerPos.z, 255, 220, 60, 175, 2.2f);
         for (int s = 0; s < cap; ++s) {
             char row[64];
-            if (p.cars[s].used) {
-                std::snprintf(row, sizeof(row), "%d. Lay xe [%s]", s + 1, p.cars[s].plate[0] ? p.cars[s].plate : "KHONG BIEN");
-            } else {
-                std::snprintf(row, sizeof(row), "%d. (Trong)", s + 1);
-            }
+            if (p.cars[s].used) std::snprintf(row, sizeof(row), "%d. [%s]", s + 1, p.cars[s].plate[0] ? p.cars[s].plate : "KHONG BIEN");
+            else                std::snprintf(row, sizeof(row), "%d. (Trong)", s + 1);
             DrawMenuRow(bx, rowStart + s * rowStep, bw, row, g_MenuCursor == s);
         }
-        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + cap) % cap; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
-        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % cap; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + cap) % cap; UpdateGarageCamTarget(g_SelectedIdx, g_MenuCursor); PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % cap; UpdateGarageCamTarget(g_SelectedIdx, g_MenuCursor); PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) CloseMenu();
         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
-            if (p.cars[g_MenuCursor].used) ExitGarage(g_MenuCursor);
+            if (p.cars[g_MenuCursor].used) { g_SelectedSlot = g_MenuCursor; g_MenuCursor = 0; g_MenuMode = MENU_GARAGE_OPT; PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
             else ShowNotification("~r~O nay dang trong.");
+        }
+    } else if (g_MenuMode == MENU_GARAGE_OPT) {
+        DrawDynastyBanner(bx, by, bw, "Tuy chon xe trong Garage");
+        DrawSafeMarker(g_GarageMarkerPos.x, g_GarageMarkerPos.y, g_GarageMarkerPos.z, 255, 220, 60, 175, 2.2f);
+        static const char* const opts[5] = {
+            "Lay xe ra duong",
+            "Chuyen cho / Hoan doi o xe",
+            "Doi bien so xe",
+            "Xoa xe khoi Garage",
+            "Quay lai"
+        };
+        for (int i = 0; i < 5; ++i) DrawMenuRow(bx, rowStart + i * rowStep, bw, opts[i], g_MenuCursor == i);
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + 5) % 5; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % 5; PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_GARAGE_MGMT; g_MenuCursor = g_SelectedSlot; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor == 0)      ExitGarage(g_SelectedSlot);
+            else if (g_MenuCursor == 1) { g_MenuMode = MENU_GARAGE_MOVE; g_MenuCursor = g_SelectedSlot; UpdateGarageCamTarget(g_SelectedIdx, g_MenuCursor); }
+            else if (g_MenuCursor == 2) { EditGaragePlate(g_SelectedIdx, g_SelectedSlot); g_MenuMode = MENU_GARAGE_MGMT; g_MenuCursor = g_SelectedSlot; }
+            else if (g_MenuCursor == 3) {
+                ResetSavedCar(p.cars[g_SelectedSlot]);
+                SaveData(); ReloadGarageSpawnedCars(g_SelectedIdx);
+                ShowNotification("~r~Da xoa xe khoi Garage.");
+                g_MenuMode = MENU_GARAGE_MGMT; g_MenuCursor = g_SelectedSlot;
+            } else { g_MenuMode = MENU_GARAGE_MGMT; g_MenuCursor = g_SelectedSlot; }
+        }
+    } else if (g_MenuMode == MENU_GARAGE_MOVE) {
+        DrawDynastyBanner(bx, by, bw, "Chon o de chuyen / hoan doi");
+        int cap = p.garageCapacity;
+        DrawSafeMarker(g_GarageMarkerPos.x, g_GarageMarkerPos.y, g_GarageMarkerPos.z, 80, 255, 120, 185, 2.2f);
+        for (int s = 0; s < cap; ++s) {
+            char row[64];
+            if (p.cars[s].used) std::snprintf(row, sizeof(row), "%d. Hoan doi [%s]", s + 1, p.cars[s].plate[0] ? p.cars[s].plate : "KHONG BIEN");
+            else                std::snprintf(row, sizeof(row), "%d. Chuyen vao o trong", s + 1);
+            DrawMenuRow(bx, rowStart + s * rowStep, bw, row, g_MenuCursor == s);
+        }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_UP))   { g_MenuCursor = (g_MenuCursor - 1 + cap) % cap; UpdateGarageCamTarget(g_SelectedIdx, g_MenuCursor); PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_DOWN)) { g_MenuCursor = (g_MenuCursor + 1) % cap; UpdateGarageCamTarget(g_SelectedIdx, g_MenuCursor); PlaySoundUI("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET"); }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CANCEL)) { g_MenuMode = MENU_GARAGE_OPT; g_MenuCursor = 1; }
+        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_SELECT)) {
+            if (g_MenuCursor != g_SelectedSlot) {
+                SavedCar tmp = p.cars[g_MenuCursor];
+                p.cars[g_MenuCursor] = p.cars[g_SelectedSlot];
+                p.cars[g_SelectedSlot] = tmp;
+                SaveData(); ReloadGarageSpawnedCars(g_SelectedIdx);
+                ShowNotification("~g~Da chuyen / hoan doi vi tri xe!");
+            }
+            g_MenuMode = MENU_GARAGE_MGMT;
         }
     }
 }
@@ -1463,7 +1872,7 @@ void ScriptMain() {
     Chuong2::State().currentCharacter = static_cast<Chuong2::CharacterId>(GetCurrentCharIndex());
     SyncOwnershipToChuong2();
     RefreshBlips();
-    ShowNotification("~g~Chuong 2: 5 biet thu LA, SPA II V3 & Hop thu Dynasty 8 san sang!");
+    ShowNotification("~g~Chuong 2: SPA II V3 (Mechanic + Bao hiem + Garage 3 tang) san sang!");
 
     int lastChar = GetCurrentCharIndex();
     DWORD lastSlowTick = 0;
@@ -1472,6 +1881,7 @@ void ScriptMain() {
         scriptWait(0);
 
         if (!CanInteract()) {
+            UpdateMissionAndVehicleBlips(PLAYER::PLAYER_PED_ID(), false);
             CloseMenu();
             continue;
         }
@@ -1495,7 +1905,7 @@ void ScriptMain() {
                 SyncOwnershipToChuong2();
                 RefreshBlips();
             }
-            // Quet khoa / mo khoa vat ly cong & cua gara moi 1s khi o gan
+            UpdateMissionAndVehicleBlips(ped, inVeh);
             for (int i = 0; i < kMaxProperties; ++i) {
                 Property& p = g_Props[i];
                 if (!p.hasGateLock) continue;
@@ -1509,45 +1919,103 @@ void ScriptMain() {
             }
         }
 
+        if (g_F5PressedFlag) {
+            g_F5PressedFlag = false;
+            if (g_MenuMode == MENU_NONE) {
+                g_MenuFromPhone = true;
+                g_MenuCursor = 0;
+                g_MenuMode = MENU_PHONE;
+                PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+            } else if (g_MenuMode == MENU_PHONE || g_MenuMode == MENU_D8_PHONE || g_MenuMode == MENU_D8_BUY || g_MenuMode == MENU_D8_SELL) {
+                CloseMenu();
+            }
+        }
+
         if (g_MenuMode != MENU_NONE) {
             RenderMenu();
             continue;
         }
 
-        // 1. BEN TRONG GARAGE
+        // Chuan spa2.txt L154-158: khoa phim 19, 166, 167, 168, 169 khi o trong nha/garage
+        if (g_InApartment || g_InGarage) {
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 19, TRUE);
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 166, TRUE);
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 167, TRUE);
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 168, TRUE);
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 169, TRUE);
+        }
+
+        // 1. BEN TRONG GARAGE (BAM SAT TENCAR.TXT: 2 cua L/R + thang may + auto drive-out >= 0.5)
         if (g_InGarage && g_CurrentPropIdx >= 0) {
+            // Chuan tencar.txt L488-530: giu phim 20 xem thong so xe trong garage (DRAW_RECT nhe)
+            if (CONTROLS::IS_CONTROL_PRESSED(0, INPUT_VEH_STATS)) {
+                Property& gp = g_Props[g_CurrentPropIdx];
+                GRAPHICS::DRAW_RECT(0.84f, 0.30f, 0.24f, 0.04f, 16, 98, 56, 230);
+                DrawText2D("THONG SO GARAGE", 0.73f, 0.287f, 0.33f, 255, 255, 255, 255, 1);
+                int row = 0;
+                for (int s = 0; s < gp.garageCapacity; ++s) {
+                    if (!gp.cars[s].used) continue;
+                    char stBuf[64];
+                    std::snprintf(stBuf, sizeof(stBuf), "#%d [%s] %s", s + 1,
+                                  gp.cars[s].plate[0] ? gp.cars[s].plate : "NO-PL",
+                                  IsGarageVehicleDeadInWorld(g_CurrentPropIdx, s) ? "(NO)" : (FindOutVehicleIndex(g_CurrentPropIdx, s) >= 0 ? "(NGOAI)" : "(OK)"));
+                    float ry = 0.335f + row * 0.026f;
+                    GRAPHICS::DRAW_RECT(0.84f, ry + 0.011f, 0.24f, 0.024f, 0, 0, 0, 175);
+                    DrawText2D(stBuf, 0.73f, ry, 0.26f, 240, 240, 240, 255, 1);
+                    ++row;
+                }
+            }
             Property& p = g_Props[g_CurrentPropIdx];
             bool isSix = (p.garageCapacity == 6);
-            const Vec3f& exitPos = isSix ? kSixCarExit : kTenCarExit;
-            const Vec3f& mgmtPos = isSix ? kSixCarMgmt : kTenCarMgmt;
+            const Vec3f& doorL = isSix ? kSixCarDoorL : kTenCarDoorL;
+            const Vec3f& doorR = isSix ? kSixCarDoorR : kTenCarDoorR;
+            const Vec3f& elev  = isSix ? kSixCarElev  : kTenCarElev;
+            const Vec3f& mgmt  = isSix ? kSixCarMgmt  : kTenCarMgmt;
 
-            DrawSafeMarker(exitPos.x, exitPos.y, exitPos.z, 70, 180, 255, 165);
-            if (DistSq(pos.x, pos.y, pos.z, exitPos.x, exitPos.y, exitPos.z) < 4.5f) {
-                ShowHelp("Bam ~INPUT_CONTEXT~ de di bo ra ngoai");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { ExitGarage(-1); continue; }
+            DrawSafeMarker(doorL.x, doorL.y, doorL.z, 70, 180, 255, 165);
+            if (!isSix) DrawSafeMarker(doorR.x, doorR.y, doorR.z, 70, 180, 255, 165);
+            if (!inVeh && (DistSq(pos.x, pos.y, pos.z, doorL.x, doorL.y, doorL.z) < 4.0f ||
+                           DistSq(pos.x, pos.y, pos.z, doorR.x, doorR.y, doorR.z) < 4.0f)) {
+                ExitGarage(-1);
+                continue;
             }
 
-            DrawSafeMarker(mgmtPos.x, mgmtPos.y, mgmtPos.z, 255, 200, 60, 155, 0.95f);
-            if (DistSq(pos.x, pos.y, pos.z, mgmtPos.x, mgmtPos.y, mgmtPos.z) < 4.0f) {
-                ShowHelp("Bam ~INPUT_CONTEXT~ de quan ly & lay xe");
+            if (!isSix && p.useElevator && !inVeh) {
+                if (DistSq(pos.x, pos.y, pos.z, elev.x, elev.y, elev.z) < 4.0f) {
+                    ShowHelp("Bam ~INPUT_CONTEXT~ de len can ho");
+                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                        int targetIdx = g_CurrentPropIdx;
+                        ClearGarageCars();
+                        g_InGarage = false;
+                        EnterApartment(targetIdx);
+                        continue;
+                    }
+                }
+            }
+
+            DrawSafeMarker(mgmt.x, mgmt.y, mgmt.z, 255, 200, 60, 155, 0.95f);
+            if (DistSq(pos.x, pos.y, pos.z, mgmt.x, mgmt.y, mgmt.z) < 4.0f) {
+                ShowHelp("Bam ~INPUT_CONTEXT~ de quan ly xe");
                 if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
                     g_SelectedIdx = g_CurrentPropIdx;
                     g_MenuCursor = 0;
                     g_MenuMode = MENU_GARAGE_MGMT;
+                    UpdateGarageCamTarget(g_SelectedIdx, 0);
                     continue;
                 }
             }
 
+            // Giong SPA II goc (tencar.txt): len xe dap ga speed >= 0.5 la TU CHAY RA DUONG
             if (inVeh) {
                 Vehicle cur = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
-                ShowHelp("Bam ~INPUT_CONTEXT~ de lai xe ra duong");
-                if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                float spd = ENTITY::GET_ENTITY_SPEED(cur);
+                ShowHelp("Dap ga de lai xe ra duong (hoac bam ~INPUT_CONTEXT~)");
+                if (spd >= 0.5f || CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
                     int slot = -1;
                     for (int s = 0; s < p.garageCapacity; ++s) {
                         if (g_SpawnedCars[s] == cur) { slot = s; break; }
                     }
-                    ExitGarage(slot);
-                    continue;
+                    if (slot >= 0) { ExitGarage(slot); continue; }
                 }
             }
             continue;
@@ -1558,7 +2026,6 @@ void ScriptMain() {
             Property& p = g_Props[i];
             const bool owned = (p.ownerChar == myChar);
 
-            // (A) Khoa cong & chan CA NGUOI LAN XE khi chua mua nha (SUA LOI #2)
             if (p.hasGateLock && !owned) {
                 float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
                 if (dGate < (p.lockZoneRadius * p.lockZoneRadius)) {
@@ -1578,20 +2045,16 @@ void ScriptMain() {
                 }
             }
 
-            // (B) Diem mua nha / cua vao ngoai duong (preload banner Dynasty 8 som tu 15m)
             float dDoor = DistSq(pos.x, pos.y, pos.z, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
 
-            // (A2) Khi DA MUA nha co cong: neu cong map mod van dong cung, cho phep bam E mo cong vao thang nha
             if (p.hasGateLock && owned && !inVeh && dDoor >= 6.25f) {
                 float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
                 if (dGate < 4.8f) {
                     ShowHelp("Bam ~INPUT_CONTEXT~ de mo cong vao nha");
-                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                        EnterApartment(i);
-                        break;
-                    }
+                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { EnterApartment(i); break; }
                 }
             }
+
             if (dDoor < 225.0f) {
                 if (!g_BannerRequested) {
                     GRAPHICS::REQUEST_STREAMED_TEXTURE_DICT(kDynastyBannerDict, FALSE);
@@ -1599,15 +2062,13 @@ void ScriptMain() {
                 }
                 DrawSafeMarker(p.buildInPos.x, p.buildInPos.y, p.buildInPos.z,
                                owned ? 60 : 80, owned ? 220 : 165, owned ? 120 : 255, 155);
-                if (dDoor < 6.25f && !inVeh) {
+                if (dDoor < 9.0f && !inVeh) { // 3m chuan SPA2.txt SaleSignDistance
                     ShowHelp("Bam ~INPUT_CONTEXT~ de mo Dynasty 8");
-                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
+                    if (CONTROLS::IS_CONTROL_JUST_RELEASED(0, INPUT_CONTEXT)) {
                         if (p.ownerChar != -1 && p.ownerChar != myChar) {
                             ShowNotification("~r~Can ho nay thuoc ve nhan vat khac.");
                         } else {
-                            g_SelectedIdx = i;
-                            g_MenuCursor = 0;
-                            g_MenuMode = MENU_PROPERTY;
+                            g_SelectedIdx = i; g_MenuCursor = 0; g_MenuMode = MENU_PROPERTY;
                             PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                         }
                         break;
@@ -1615,7 +2076,6 @@ void ScriptMain() {
                 }
             }
 
-            // (C) Cua ra thang may (chi danh cho #1 & #5)
             if (p.useElevator && owned && !inVeh) {
                 float dElev = DistSq(pos.x, pos.y, pos.z, p.aptDoorPos.x, p.aptDoorPos.y, p.aptDoorPos.z);
                 if (dElev < 100.0f) {
@@ -1623,31 +2083,24 @@ void ScriptMain() {
                     if (dElev < 5.0f) {
                         ShowHelp("Bam ~INPUT_CONTEXT~ de xuong duong (Thang may)");
                         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                            g_InApartment = true;
-                            g_CurrentPropIdx = i;
-                            ExitApartment();
-                            break;
+                            g_InApartment = true; g_CurrentPropIdx = i;
+                            ExitApartment(); break;
                         }
                     }
                 }
             }
 
-            // (D) Cat xe vao Garage (khi da mua)
             if (owned && p.garageCapacity > 0 && inVeh) {
                 float dGar = DistSq(pos.x, pos.y, pos.z, p.garInPos.x, p.garInPos.y, p.garInPos.z);
                 if (dGar < 225.0f) {
                     DrawSafeMarker(p.garInPos.x, p.garInPos.y, p.garInPos.z, 255, 200, 50, 155, 1.4f);
                     if (dGar < 12.25f) {
                         ShowHelp("Bam ~INPUT_CONTEXT~ de cat xe vao Garage");
-                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                            StoreCurrentVehicle(i);
-                            break;
-                        }
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { StoreCurrentVehicle(i); break; }
                     }
                 }
             }
 
-            // (E) Tu do goc theo nhan vat (5 can deu co)
             if (!inVeh && owned) {
                 float dWard = DistSq(pos.x, pos.y, pos.z, p.wardrobePos.x, p.wardrobePos.y, p.wardrobePos.z);
                 if (dWard < 100.0f) {
@@ -1655,9 +2108,7 @@ void ScriptMain() {
                     if (dWard < 3.6f) {
                         ShowHelp("Bam ~INPUT_CONTEXT~ de mo Tu do goc");
                         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                            g_SelectedIdx = i;
-                            g_MenuCursor = 0;
-                            g_MenuMode = MENU_WARDROBE;
+                            g_SelectedIdx = i; g_MenuCursor = 0; g_MenuMode = MENU_WARDROBE;
                             PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
                             break;
                         }
@@ -1665,23 +2116,19 @@ void ScriptMain() {
                 }
             }
 
-            // (F) Giuong ngu (4 can co giuong)
             if (!inVeh && owned && p.hasBed) {
                 float dBed = DistSq(pos.x, pos.y, pos.z, p.bedPos.x, p.bedPos.y, p.bedPos.z);
                 if (dBed < 64.0f) {
                     DrawSafeMarker(p.bedPos.x, p.bedPos.y, p.bedPos.z, 180, 140, 255, 140, 0.85f);
                     if (dBed < 3.6f) {
                         ShowHelp("Bam ~INPUT_CONTEXT~ de ngu / nghi ngoi (+6 gio)");
-                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) {
-                            SleepOnBed();
-                            break;
-                        }
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { SleepOnBed(); break; }
                     }
                 }
             }
         }
 
-        // 3. 24 DIEM NGOI RIENG BIET (minDist, chi cho phep ngoi nha da so huu neu co khoa cong)
+        // 3. 24 DIEM NGOI RIENG BIET (bam E ngoi ngay khong tu bat menu)
         if (!inVeh && !g_Chuong2Lifestyle.IsMenuOpen() && !g_Chuong2Lifestyle.IsSitting()) {
             const Chuong2::SeatSpot* seat = g_Chuong2Apts.FindClosestSeat(pos.x, pos.y, pos.z);
             if (seat) {
@@ -1703,16 +2150,26 @@ void ScriptMain() {
     }
 }
 
+static void OnKeyboardMessage(DWORD key, WORD repeats, BYTE scanCode, BOOL isExtended, BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
+    if (!isUpNow && !wasDownBefore && key == VK_F5_MENU) {
+        g_F5PressedFlag = true;
+    }
+}
+
 extern "C" __attribute__((visibility("default")))
 void DllMain(void* hInstance, unsigned int reason, void* reserved) {
     switch (reason) {
         case DLL_PROCESS_ATTACH:
+            keyboardHandlerRegister(OnKeyboardMessage);
             scriptRegister(hInstance, ScriptMain);
             break;
         case DLL_PROCESS_DETACH:
+            keyboardHandlerUnregister(OnKeyboardMessage);
+            DestroyGarageCam();
             g_Chuong2Streamer.Shutdown(Chuong2::State());
             g_Chuong2Lifestyle.Shutdown(Chuong2::State());
             ClearGarageCars();
+            ClearOutVehicles();
             ReleaseActiveInterior();
             scriptUnregister(hInstance);
             break;
