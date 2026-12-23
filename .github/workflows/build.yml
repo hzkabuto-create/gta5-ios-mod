@@ -5,9 +5,13 @@ on:
   push:
     branches: [ main ]
 
+concurrency:
+  group: build-dylib-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-dylib:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Lay ma nguon
         uses: actions/checkout@v4
