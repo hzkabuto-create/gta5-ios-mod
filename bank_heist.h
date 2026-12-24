@@ -4,6 +4,7 @@
 #include "inc/enums.h"
 #include "inc/main.h"
 #include <vector>
+#include <cstdio>
 
 namespace BankHeistMod {
     struct Vec3 { float x, y, z; };
@@ -16,7 +17,6 @@ namespace BankHeistMod {
         const char* weapon;
     };
 
-    // Danh sach day du 102 nhan vien & bao ve tai dung toa do goc cua mod
     static const BankPedDef kAllBankPeds[] = {
         // Zone 0: Fleeca Legion Square (bank1: 146.5, -1044.7, 29.3)
         {0, (Hash)988062523, 149.4101f, -1042.149f, 29.36799f, -9.420891f, false, nullptr},
@@ -217,33 +217,32 @@ namespace BankHeistMod {
     }
 
     inline void Notify(const char* text) {
-        UI::_SET_NOTIFICATION_TEXT_ENTRY("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
-        UI::_DRAW_NOTIFICATION(false, false);
+        UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+        UI::_DRAW_NOTIFICATION(FALSE, TRUE);
     }
 
     inline void ShowHelp(const char* text) {
-        UI::BEGIN_TEXT_COMMAND_DISPLAY_HELP("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
-        UI::END_TEXT_COMMAND_DISPLAY_HELP(0, 0, 1, -1);
+        UI::_SET_TEXT_COMPONENT_FORMAT((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+        UI::_DISPLAY_HELP_TEXT_FROM_STRING_LABEL(0, FALSE, TRUE, -1);
     }
 
     inline void AddPlayerCash(Ped ped, int amount) {
         Hash model = ENTITY::GET_ENTITY_MODEL(ped);
-        Hash stat = GAMEPLAY::GET_HASH_KEY("SP0_TOTAL_CASH");
-        if (model == GAMEPLAY::GET_HASH_KEY("player_one")) stat = GAMEPLAY::GET_HASH_KEY("SP1_TOTAL_CASH");
-        else if (model == GAMEPLAY::GET_HASH_KEY("player_two")) stat = GAMEPLAY::GET_HASH_KEY("SP2_TOTAL_CASH");
+        Hash stat = GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
+        if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_one")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP1_TOTAL_CASH");
+        else if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_two")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
         int cash = 0;
         STATS::STAT_GET_INT(stat, &cash, -1);
-        STATS::STAT_SET_INT(stat, cash + amount, true);
+        STATS::STAT_SET_INT(stat, cash + amount, TRUE);
     }
 
-    // Xoa sach Ped cua khu vuc ngay lap tuc khi nguoi choi roi di
     inline void ClearZonePeds() {
         for (size_t i = 0; i < spawnedZonePeds.size(); i++) {
             Ped p = spawnedZonePeds[i];
             if (ENTITY::DOES_ENTITY_EXIST(p)) {
-                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, true, true);
+                ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
                 PED::DELETE_PED(&p);
             }
         }
@@ -252,26 +251,25 @@ namespace BankHeistMod {
         activeZone = -1;
     }
 
-    // Sinh dung nhom Ped tai vi tri nguoi choi dang dung gan
     inline void SpawnZonePeds(int zoneId) {
         ClearZonePeds();
         activeZone = zoneId;
-        int totalDefs = sizeof(kAllBankPeds) / sizeof(kAllBankPeds[0]);
+        int totalDefs = (int)(sizeof(kAllBankPeds) / sizeof(kAllBankPeds[0]));
         for (int i = 0; i < totalDefs; i++) {
             if (kAllBankPeds[i].zoneId == zoneId) {
                 Hash m = kAllBankPeds[i].model;
                 STREAMING::REQUEST_MODEL(m);
                 int tries = 0;
                 while (!STREAMING::HAS_MODEL_LOADED(m) && tries < 25) {
-                    WAIT(10);
+                    scriptWait(10);
                     tries++;
                 }
                 if (STREAMING::HAS_MODEL_LOADED(m)) {
-                    Ped p = PED::CREATE_PED(4, m, kAllBankPeds[i].x, kAllBankPeds[i].y, kAllBankPeds[i].z - 1.0f, kAllBankPeds[i].heading, false, true);
+                    Ped p = PED::CREATE_PED(4, m, kAllBankPeds[i].x, kAllBankPeds[i].y, kAllBankPeds[i].z - 1.0f, kAllBankPeds[i].heading, FALSE, TRUE);
                     if (ENTITY::DOES_ENTITY_EXIST(p)) {
                         if (kAllBankPeds[i].isGuard && kAllBankPeds[i].weapon != nullptr) {
-                            WEAPON::GIVE_WEAPON_TO_PED(p, GAMEPLAY::GET_HASH_KEY(kAllBankPeds[i].weapon), 400, true, true);
-                            PED::SET_PED_COMBAT_ATTRIBUTES(p, 46, true);
+                            WEAPON::GIVE_WEAPON_TO_PED(p, GAMEPLAY::GET_HASH_KEY((char*)kAllBankPeds[i].weapon), 400, TRUE, TRUE);
+                            PED::SET_PED_COMBAT_ATTRIBUTES(p, 46, TRUE);
                         } else {
                             AI::TASK_STAND_STILL(p, -1);
                         }
@@ -284,7 +282,6 @@ namespace BankHeistMod {
         }
     }
 
-    // Kich hoat bao ve ban tra khi cuop ngan hang
     inline void AggroZoneGuards(Ped targetPed) {
         for (size_t i = 0; i < spawnedZonePeds.size(); i++) {
             if (spawnedIsGuard[i] && ENTITY::DOES_ENTITY_EXIST(spawnedZonePeds[i]) && !ENTITY::IS_ENTITY_DEAD(spawnedZonePeds[i])) {
@@ -297,19 +294,19 @@ namespace BankHeistMod {
         Blip b = UI::ADD_BLIP_FOR_COORD(pos.x, pos.y, pos.z);
         UI::SET_BLIP_SPRITE(b, sprite);
         UI::SET_BLIP_COLOUR(b, color);
-        UI::SET_BLIP_AS_SHORT_RANGE(b, true);
-        UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(name);
+        UI::SET_BLIP_AS_SHORT_RANGE(b, TRUE);
+        UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)name);
         UI::END_TEXT_COMMAND_SET_BLIP_NAME(b);
         return b;
     }
 
     inline void Init() {
         if (initialized) return;
-        STREAMING::REMOVE_IPL("DT1_03_Gr_Closed");
-        STREAMING::REMOVE_IPL("v_tunnel_hole_swap");
-        STREAMING::REQUEST_IPL("finbank");
-        STREAMING::REQUEST_IPL("v_tunnel_hole");
+        STREAMING::REMOVE_IPL((char*)"DT1_03_Gr_Closed");
+        STREAMING::REMOVE_IPL((char*)"v_tunnel_hole_swap");
+        STREAMING::REQUEST_IPL((char*)"finbank");
+        STREAMING::REQUEST_IPL((char*)"v_tunnel_hole");
 
         for (int i = 0; i < 6; i++) CreateBlipHelper(kSmallBanks[i], 431, 2, "Bank");
         CreateBlipHelper(kBank4Paleto, 304, 2, "Large Bank");
@@ -322,7 +319,17 @@ namespace BankHeistMod {
         initialized = true;
     }
 
-    inline void Tick() {
+    inline bool IsPlayerAtAnyActionPoint(Vector3 pos) {
+        if (Dist(pos, {5.7511f, -708.2268f, 45.9731f}) < 1.5f) return true;
+        if (Dist(pos, {5.9261f, -708.3759f, 16.131f}) < 1.5f) return true;
+        for (int i = 0; i < 8; i++) if (Dist(pos, kHideouts[i]) < 1.5f) return true;
+        for (int i = 0; i < 48; i++) if (Dist(pos, kATMs[i]) < 1.3f) return true;
+        for (int i = 0; i < 6; i++) if (Dist(pos, kSmallBanks[i]) < 1.4f) return true;
+        if (Dist(pos, kBank4Paleto) < 1.4f || Dist(pos, kBank8Pacific) < 1.4f) return true;
+        return false;
+    }
+
+    inline void Tick(bool f5Triggered) {
         Init();
         Player player = PLAYER::PLAYER_ID();
         Ped ped = PLAYER::PLAYER_PED_ID();
@@ -336,9 +343,8 @@ namespace BankHeistMod {
             return;
         }
 
-        Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, true);
+        Vector3 pos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
 
-        // Quan ly Ped dong theo khoang cach: Den < 65m thi sinh, roi > 85m thi bien mat ngay
         if (activeZone != -1) {
             if (Dist(pos, kZoneCenters[activeZone]) > 85.0f) {
                 ClearZonePeds();
@@ -353,7 +359,6 @@ namespace BankHeistMod {
             }
         }
 
-        // Giam thoi gian truy na khi het sao
         if (recentRobbery) {
             if (PLAYER::GET_PLAYER_WANTED_LEVEL(player) == 0) {
                 timerCounter += 12;
@@ -364,122 +369,118 @@ namespace BankHeistMod {
             }
         }
 
-        bool triggerPressed = CONTROLS::IS_CONTROL_JUST_PRESSED(2, 232) || (GetAsyncKeyState(0x74) & 1);
+        bool triggerPressed = (CONTROLS::IS_CONTROL_JUST_PRESSED(2, 232) != FALSE) || f5Triggered;
 
-        // Cua Paleto Bank & Union Depository Vault
         if (Dist(pos, {-111.2762f, 6462.343f, 31.6408f}) < 0.8f) {
-            ENTITY::SET_ENTITY_COORDS(ped, -109.3941f, 6464.2725f, 31.6267f, false, false, false, true);
+            ENTITY::SET_ENTITY_COORDS(ped, -109.3941f, 6464.2725f, 31.6267f, FALSE, FALSE, FALSE, TRUE);
         }
         if (Dist(pos, {-110.3022f, 6463.4f, 31.6267f}) < 0.8f) {
-            ENTITY::SET_ENTITY_COORDS(ped, -111.9744f, 6461.5933f, 31.487f, false, false, false, true);
+            ENTITY::SET_ENTITY_COORDS(ped, -111.9744f, 6461.5933f, 31.487f, FALSE, FALSE, FALSE, TRUE);
         }
 
         Vec3 udFront = {5.7511f, -708.2268f, 45.9731f};
         Vec3 udVault = {5.9261f, -708.3759f, 16.131f};
         if (Dist(pos, udFront) < 1.5f) {
-            GRAPHICS::DRAW_MARKER(0, udFront.x, udFront.y, udFront.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, false,true,2,false,0,0,false);
-            ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to enter UD Vault");
+            GRAPHICS::DRAW_MARKER(0, udFront.x, udFront.y, udFront.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
+            ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de vao ham Union Depository");
             if (triggerPressed && !recentRobbery) {
                 CAM::DO_SCREEN_FADE_OUT(500);
-                WAIT(1000);
-                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 3, false);
-                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
-                ENTITY::SET_ENTITY_COORDS(ped, 6.7535f, -705.8856f, 16.131f, false, false, false, true);
+                scriptWait(1000);
+                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 3, FALSE);
+                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
+                ENTITY::SET_ENTITY_COORDS(ped, 6.7535f, -705.8856f, 16.131f, FALSE, FALSE, FALSE, TRUE);
                 CAM::DO_SCREEN_FADE_IN(500);
             }
         }
         if (Dist(pos, udVault) < 1.5f) {
-            GRAPHICS::DRAW_MARKER(0, udVault.x, udVault.y, udVault.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, false,true,2,false,0,0,false);
-            ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to exit UD Vault");
+            GRAPHICS::DRAW_MARKER(0, udVault.x, udVault.y, udVault.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
+            ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de thoat ham Union Depository");
             if (triggerPressed) {
                 CAM::DO_SCREEN_FADE_OUT(500);
-                WAIT(1000);
-                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 5, false);
-                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
-                ENTITY::SET_ENTITY_COORDS(ped, 6.7978f, -710.2964f, 45.973f, false, false, false, true);
+                scriptWait(1000);
+                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 5, FALSE);
+                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
+                ENTITY::SET_ENTITY_COORDS(ped, 6.7978f, -710.2964f, 45.973f, FALSE, FALSE, FALSE, TRUE);
                 CAM::DO_SCREEN_FADE_IN(500);
             }
         }
 
-        // Diem an nau (Hideouts)
         for (int i = 0; i < 8; i++) {
             if (Dist(pos, kHideouts[i]) < 25.0f) {
-                GRAPHICS::DRAW_MARKER(0, kHideouts[i].x, kHideouts[i].y, kHideouts[i].z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, false,true,2,false,0,0,false);
+                GRAPHICS::DRAW_MARKER(0, kHideouts[i].x, kHideouts[i].y, kHideouts[i].z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 255,255,0,180, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
             }
             if (Dist(pos, kHideouts[i]) < 1.5f) {
-                ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to enter Hideout");
+                ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de vao diem an nau");
                 if (triggerPressed) {
                     if (PLAYER::GET_PLAYER_WANTED_LEVEL(player) == 0 && !recentRobbery && !robbedBank) {
-                        Notify("You have no need to enter a hideout!");
+                        Notify("Ban chua can vao diem an nau!");
                     } else if (PLAYER::GET_PLAYER_WANTED_LEVEL(player) == 0) {
                         CAM::DO_SCREEN_FADE_OUT(500);
-                        WAIT(1000);
+                        scriptWait(1000);
                         isLester = false;
                         recentRobbery = false;
                         timerCounter = 0;
                         TIME::ADD_TO_CLOCK_TIME(8, 0, 0);
                         ENTITY::SET_ENTITY_HEALTH(ped, 200);
                         CAM::DO_SCREEN_FADE_IN(500);
-                        Notify("Your face has been wiped from LSPD records.");
+                        Notify("Da xoa dau vet khoi ho so LSPD.");
                         if (robbedBank) {
                             robbedBank = false;
                             PED::SET_PED_COMPONENT_VARIATION(ped, 9, 0, 0, 0);
                             AddPlayerCash(ped, bankMoney);
                             char msg[128];
-                            snprintf(msg, sizeof(msg), "Heist money secured: ~g~$%d", bankMoney);
+                            std::snprintf(msg, sizeof(msg), "Da rua tien cuop thanh cong: ~g~$%d", bankMoney);
                             Notify(msg);
                             bankMoney = 0;
                         }
                     } else {
-                        Notify("~r~Lose the cops first before entering the hideout!");
+                        Notify("~r~Hay cat duoi canh sat truoc khi vao diem an nau!");
                     }
                 }
             }
         }
 
-        // Cuop 48 ATM
         for (int i = 0; i < 48; i++) {
             if (Dist(pos, kATMs[i]) < 15.0f) {
-                GRAPHICS::DRAW_MARKER(0, kATMs[i].x, kATMs[i].y, kATMs[i].z, 0,0,0, 0,0,0, 0.8f,0.8f,0.8f, 0,120,255,160, false,true,2,false,0,0,false);
+                GRAPHICS::DRAW_MARKER(0, kATMs[i].x, kATMs[i].y, kATMs[i].z, 0,0,0, 0,0,0, 0.8f,0.8f,0.8f, 0,120,255,160, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
             }
             if (Dist(pos, kATMs[i]) < 1.3f) {
-                ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to rob this ATM");
+                ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de cuop ATM");
                 if (triggerPressed && !recentRobbery) {
-                    AI::TASK_START_SCENARIO_IN_PLACE(ped, "WORLD_HUMAN_GUARD_PATROL", 0, true);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 1, false);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
-                    Notify("Robbing ATM...");
-                    WAIT(5000);
+                    AI::TASK_START_SCENARIO_IN_PLACE(ped, (char*)"WORLD_HUMAN_GUARD_PATROL", 0, TRUE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 1, FALSE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
+                    Notify("Dang pha ATM...");
+                    scriptWait(5000);
                     AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
                     int take = GAMEPLAY::GET_RANDOM_INT_IN_RANGE(550, 11000);
                     AddPlayerCash(ped, take);
                     int stars = GAMEPLAY::GET_RANDOM_INT_IN_RANGE(2, 4);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, stars, false);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, stars, FALSE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
                     recentRobbery = true;
                     timerCounter = 0;
                     isLester = true;
                     char msg[128];
-                    snprintf(msg, sizeof(msg), "ATM Robbed! Take: ~g~$%d~w~. Head to a hideout!", take);
+                    std::snprintf(msg, sizeof(msg), "Cuop ATM thanh cong: ~g~$%d~w~. Chay ve diem an nau!", take);
                     Notify(msg);
                 }
             }
         }
 
-        // Cuop 6 Ngan hang nho
         for (int i = 0; i < 6; i++) {
             if (Dist(pos, kSmallBanks[i]) < 20.0f) {
-                GRAPHICS::DRAW_MARKER(0, kSmallBanks[i].x, kSmallBanks[i].y, kSmallBanks[i].z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, false,true,2,false,0,0,false);
+                GRAPHICS::DRAW_MARKER(0, kSmallBanks[i].x, kSmallBanks[i].y, kSmallBanks[i].z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
             }
             if (Dist(pos, kSmallBanks[i]) < 1.4f) {
-                ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to rob this Bank");
+                ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de cuop ngan hang");
                 if (triggerPressed && !recentRobbery) {
                     AggroZoneGuards(ped);
-                    AI::TASK_START_SCENARIO_IN_PLACE(ped, "WORLD_HUMAN_GUARD_PATROL", 0, true);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 2, false);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
-                    Notify("Robbing bank...");
-                    WAIT(5000);
+                    AI::TASK_START_SCENARIO_IN_PLACE(ped, (char*)"WORLD_HUMAN_GUARD_PATROL", 0, TRUE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 2, FALSE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
+                    Notify("Dang cuop ngan hang...");
+                    scriptWait(5000);
                     AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
                     PED::SET_PED_COMPONENT_VARIATION(ped, 9, 6, 0, 2);
                     bankMoney = GAMEPLAY::GET_RANDOM_INT_IN_RANGE(20000, 2000000);
@@ -487,27 +488,26 @@ namespace BankHeistMod {
                     recentRobbery = true;
                     timerCounter = 0;
                     isLester = true;
-                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 4, false);
-                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL(player, 4, FALSE);
+                    PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
                     char msg[140];
-                    snprintf(msg, sizeof(msg), "Police called! Take: ~g~$%d~w~. Escape to a Hideout!", bankMoney);
+                    std::snprintf(msg, sizeof(msg), "Bao dong vang len! Lay duoc: ~g~$%d~w~. Ve diem an nau de nhan tien!", bankMoney);
                     Notify(msg);
                 }
             }
         }
 
-        // Cuop 2 Ngan hang lon (Paleto & Pacific Standard)
-        if (Dist(pos, kBank4Paleto) < 20.0f) GRAPHICS::DRAW_MARKER(0, kBank4Paleto.x, kBank4Paleto.y, kBank4Paleto.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, false,true,2,false,0,0,false);
-        if (Dist(pos, kBank8Pacific) < 20.0f) GRAPHICS::DRAW_MARKER(0, kBank8Pacific.x, kBank8Pacific.y, kBank8Pacific.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, false,true,2,false,0,0,false);
+        if (Dist(pos, kBank4Paleto) < 20.0f) GRAPHICS::DRAW_MARKER(0, kBank4Paleto.x, kBank4Paleto.y, kBank4Paleto.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
+        if (Dist(pos, kBank8Pacific) < 20.0f) GRAPHICS::DRAW_MARKER(0, kBank8Pacific.x, kBank8Pacific.y, kBank8Pacific.z, 0,0,0, 0,0,0, 1.0f,1.0f,1.0f, 0,255,0,160, FALSE,TRUE,2,FALSE,NULL,NULL,FALSE);
         if ((Dist(pos, kBank4Paleto) < 1.4f) || (Dist(pos, kBank8Pacific) < 1.4f)) {
-            ShowHelp("Press ~INPUT_FRONTEND_UP~ or F5 to rob Large Bank");
+            ShowHelp("Bam ~INPUT_FRONTEND_UP~ hoac F5 de cuop ngan hang lon");
             if (triggerPressed && !recentRobbery) {
                 AggroZoneGuards(ped);
-                AI::TASK_START_SCENARIO_IN_PLACE(ped, "WORLD_HUMAN_GUARD_PATROL", 0, true);
-                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 3, false);
-                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
-                Notify("Drilling Large Bank Vault...");
-                WAIT(7000);
+                AI::TASK_START_SCENARIO_IN_PLACE(ped, (char*)"WORLD_HUMAN_GUARD_PATROL", 0, TRUE);
+                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 3, FALSE);
+                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
+                Notify("Dang khoan ham ngan hang lon...");
+                scriptWait(7000);
                 AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
                 PED::SET_PED_COMPONENT_VARIATION(ped, 9, 6, 0, 2);
                 bankMoney = GAMEPLAY::GET_RANDOM_INT_IN_RANGE(1000000, 9000000);
@@ -515,10 +515,10 @@ namespace BankHeistMod {
                 recentRobbery = true;
                 timerCounter = 0;
                 isLester = true;
-                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 5, false);
-                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, false);
+                PLAYER::SET_PLAYER_WANTED_LEVEL(player, 5, FALSE);
+                PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(player, FALSE);
                 char msg[140];
-                snprintf(msg, sizeof(msg), "MAJOR HEIST! Take: ~g~$%d~w~. Reach a Hideout!", bankMoney);
+                std::snprintf(msg, sizeof(msg), "PHI VU LON! Lay duoc: ~g~$%d~w~. Ve diem an nau de rua tien!", bankMoney);
                 Notify(msg);
             }
         }
