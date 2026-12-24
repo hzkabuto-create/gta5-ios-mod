@@ -134,7 +134,7 @@ static const ApartmentDef kApartments[kNumApartments] = {
         { -3216.340f,  781.8493f,   8.2706f },         // Phong khach (tam san chan)
         { -3218.842f,  784.6122f,  14.1011f },         // Tu do
         { -3215.711f,  781.4306f,  14.3517f },         // Giuong ngu
-        { -3193.231f,  823.6840f,   8.9271f },         // Garage 6 xe
+        { -3193.366f,  822.6719f,   8.3918f },         // Garage doi thuc te (IMG_4091)
         { -3193.231f,  823.6840f,   8.9271f }, 30.0f,
         5.5f, 38.0f
     },
@@ -151,7 +151,7 @@ static const ApartmentDef kApartments[kNumApartments] = {
         { -1989.407f, -505.5964f,  16.5154f },         // Phong khach (tam san chan)
         { -1980.126f, -501.0744f,  20.7328f },         // Tu do
         { -1983.813f, -497.9719f,  20.7328f },         // Giuong ngu
-        { -1980.044f, -494.5727f,  12.1780f },         // Garage
+        { -1978.960f, -490.9803f,  11.4957f },         // Garage cua tu dong (IMG_4087)
         { -1980.044f, -494.5727f,  12.1780f }, 60.0f,
         4.5f, 16.0f
     },
@@ -168,7 +168,7 @@ static const ApartmentDef kApartments[kNumApartments] = {
         { -666.6894f,  952.8403f, 244.4442f },         // Hien go cua chinh (tam san chan)
         { -637.2172f,  944.0973f, 243.9729f },         // Tu do
         { -643.6014f,  944.8394f, 243.9731f },         // Giuong ngu
-        { -687.4978f,  963.0638f, 238.7396f },         // Garage 3 cua (dong)
+        { -686.6526f,  956.3826f, 238.7410f },         // Garage 3 cua ben trong (IMG_4094)
         { -689.1623f,  959.8417f, 238.7396f }, 195.0f, // Garage 3 cua (mo)
         5.5f, 28.0f
     },
