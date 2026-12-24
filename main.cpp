@@ -199,11 +199,13 @@ struct Property {
     int         garageCapacity;
     bool        useElevator;
     bool        hasGateLock;
+    bool        hasBuiltInGarageDoor;
     bool        hasBed;
     bool        supportsIpl;
 
     Vec3f buildInPos;  float buildInH;
     Vec3f gatePos;
+    Vec3f elevOutPos;
     Vec3f buildOutPos; float buildOutH;
     Vec3f garInPos;
     Vec3f garOutPos;   float garOutH;
@@ -247,14 +249,18 @@ static void InitPropertiesFromApartments() {
         p.location       = a.location;
         p.price          = a.price;
         p.garageCapacity = a.garageCapacity;
-        p.useElevator    = a.useElevator;
-        p.hasGateLock    = a.hasGateLock;
-        p.hasBed         = a.hasBed;
-        p.supportsIpl    = a.supportsIpl;
-        p.buildInPos     = { a.doorOut.x, a.doorOut.y, a.doorOut.z };
-        p.buildInH       = a.doorOutHeading;
-        p.gatePos        = { a.gatePos.x, a.gatePos.y, a.gatePos.z };
-        p.buildOutPos    = { a.doorOut.x, a.doorOut.y, a.doorOut.z };
+        p.useElevator          = a.useElevator;
+        p.hasGateLock          = a.hasGateLock;
+        p.hasBuiltInGarageDoor = a.hasBuiltInGarageDoor;
+        p.hasBed               = a.hasBed;
+        p.supportsIpl          = a.supportsIpl;
+        p.buildInPos           = { a.doorOut.x, a.doorOut.y, a.doorOut.z };
+        p.buildInH             = a.doorOutHeading;
+        p.gatePos              = { a.gatePos.x, a.gatePos.y, a.gatePos.z };
+        p.elevOutPos           = { a.elevOutPos.x, a.elevOutPos.y, a.elevOutPos.z };
+        p.buildOutPos          = a.useElevator
+            ? Vec3f{ a.elevOutPos.x, a.elevOutPos.y, a.elevOutPos.z }
+            : Vec3f{ a.doorOut.x, a.doorOut.y, a.doorOut.z };
         p.buildOutH      = a.doorOutHeading;
         p.garInPos       = { a.garInPos.x, a.garInPos.y, a.garInPos.z };
         p.garOutPos      = { a.garOutPos.x, a.garOutPos.y, a.garOutPos.z };
@@ -2031,8 +2037,9 @@ void ScriptMain() {
                 if (dGate < (p.lockZoneRadius * p.lockZoneRadius)) {
                     ShowHelp("~y~Cong dang khoa. Mua nha tai bang/diem Dynasty 8!");
                 }
-                float dIn = DistSq(pos.x, pos.y, pos.z, p.aptInPos.x, p.aptInPos.y, p.aptInPos.z);
-                if (p.blockRadius > 0.0f && dIn < (p.blockRadius * p.blockRadius) && std::fabs(pos.z - p.aptInPos.z) < 12.0f) {
+                const Vec3f& blockCenter = (p.useElevator && p.hasGateLock) ? p.elevOutPos : p.aptInPos;
+                float dIn = DistSq(pos.x, pos.y, pos.z, blockCenter.x, blockCenter.y, blockCenter.z);
+                if (p.blockRadius > 0.0f && dIn < (p.blockRadius * p.blockRadius) && std::fabs(pos.z - blockCenter.z) < 12.0f) {
                     if (inVeh) {
                         Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
                         ENTITY::SET_ENTITY_VELOCITY(veh, 0.0f, 0.0f, 0.0f);
@@ -2047,7 +2054,16 @@ void ScriptMain() {
 
             float dDoor = DistSq(pos.x, pos.y, pos.z, p.buildInPos.x, p.buildInPos.y, p.buildInPos.z);
 
-            if (p.hasGateLock && owned && !inVeh && dDoor >= 6.25f) {
+            if (p.useElevator && owned && !inVeh) {
+                float dElevOut = DistSq(pos.x, pos.y, pos.z, p.elevOutPos.x, p.elevOutPos.y, p.elevOutPos.z);
+                if (dElevOut < 100.0f && dDoor >= 9.0f) {
+                    DrawSafeMarker(p.elevOutPos.x, p.elevOutPos.y, p.elevOutPos.z, 70, 180, 255, 165);
+                    if (dElevOut < 5.0f) {
+                        ShowHelp("Bam ~INPUT_CONTEXT~ de len can ho (Thang may)");
+                        if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { EnterApartment(i); break; }
+                    }
+                }
+            } else if (p.hasGateLock && owned && !inVeh && dDoor >= 6.25f) {
                 float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
                 if (dGate < 4.8f) {
                     ShowHelp("Bam ~INPUT_CONTEXT~ de mo cong vao nha");
@@ -2090,7 +2106,7 @@ void ScriptMain() {
                 }
             }
 
-            if (owned && p.garageCapacity > 0 && inVeh) {
+            if (owned && p.garageCapacity > 0 && !p.hasBuiltInGarageDoor && inVeh) {
                 float dGar = DistSq(pos.x, pos.y, pos.z, p.garInPos.x, p.garInPos.y, p.garInPos.z);
                 if (dGar < 225.0f) {
                     DrawSafeMarker(p.garInPos.x, p.garInPos.y, p.garInPos.z, 255, 200, 50, 155, 1.4f);
