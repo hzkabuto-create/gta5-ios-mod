@@ -181,7 +181,7 @@ namespace FuelMod {
                     if (currentFuel < 100.0f) {
                         if (GetPlayerMoney(playerPed) >= fuelCost) {
                             currentFuel += 0.4f;
-                            if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(currentCar)) {
+                            if (VEHICLE::_IS_VEHICLE_ENGINE_ON(currentCar)) {
                                 VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, FALSE, TRUE, TRUE);
                             }
                         } else {
@@ -213,7 +213,7 @@ namespace FuelMod {
                     }
                 } else {
                     currentFuel = 0.0f;
-                    if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(currentCar)) {
+                    if (VEHICLE::_IS_VEHICLE_ENGINE_ON(currentCar)) {
                         VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, FALSE, TRUE, TRUE);
                     }
                     UI::_SET_TEXT_ENTRY_2((char*)"STRING");
