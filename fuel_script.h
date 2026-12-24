@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <cmath>
+#include <cstdio>
 
 namespace FuelMod {
     struct Vec3 { float x, y, z; };
@@ -22,6 +23,17 @@ namespace FuelMod {
         {-1434.0f, -274.0f, 30.0f}, {1687.0f, 4929.0f, 30.0f}
     };
 
+    // Danh sach xe dap de loai tru chuan xac (khong can ham IS_THIS_MODEL_A_BICYCLE)
+    static bool IsBicycleModel(Hash model) {
+        return model == GAMEPLAY::GET_HASH_KEY((char*)"bmx") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"cruiser") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"fixter") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"scorcher") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"tribike") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"tribike2") ||
+               model == GAMEPLAY::GET_HASH_KEY((char*)"tribike3");
+    }
+
     static std::unordered_map<std::string, float> carsList;
     static std::vector<Blip> fuelBlips;
     static bool initialized = false;
@@ -30,26 +42,27 @@ namespace FuelMod {
     static int fuelCost = 0;
     static Vehicle currentCar = 0;
     static float currentFuel = 100.0f;
+    static float lastVehicleHealth = 1000.0f;
     static bool gastankisDamaged = false;
     static float consMulti = 1.0f;
 
     inline void ShowHelp(const char* text) {
-        UI::BEGIN_TEXT_COMMAND_DISPLAY_HELP("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
-        UI::END_TEXT_COMMAND_DISPLAY_HELP(0, 0, 1, -1);
+        UI::_SET_TEXT_COMPONENT_FORMAT((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+        UI::_DISPLAY_HELP_TEXT_FROM_STRING_LABEL(0, FALSE, TRUE, -1);
     }
 
     inline void Notify(const char* text) {
-        UI::_SET_NOTIFICATION_TEXT_ENTRY("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
-        UI::_DRAW_NOTIFICATION(false, false);
+        UI::_SET_NOTIFICATION_TEXT_ENTRY((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+        UI::_DRAW_NOTIFICATION(FALSE, TRUE);
     }
 
     inline int GetPlayerMoney(Ped playerPed) {
         Hash model = ENTITY::GET_ENTITY_MODEL(playerPed);
-        Hash stat = GAMEPLAY::GET_HASH_KEY("SP0_TOTAL_CASH");
-        if (model == GAMEPLAY::GET_HASH_KEY("player_one")) stat = GAMEPLAY::GET_HASH_KEY("SP1_TOTAL_CASH");
-        else if (model == GAMEPLAY::GET_HASH_KEY("player_two")) stat = GAMEPLAY::GET_HASH_KEY("SP2_TOTAL_CASH");
+        Hash stat = GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
+        if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_one")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP1_TOTAL_CASH");
+        else if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_two")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
         int cash = 0;
         STATS::STAT_GET_INT(stat, &cash, -1);
         return cash;
@@ -57,16 +70,17 @@ namespace FuelMod {
 
     inline void AddPlayerMoney(Ped playerPed, int amount) {
         Hash model = ENTITY::GET_ENTITY_MODEL(playerPed);
-        Hash stat = GAMEPLAY::GET_HASH_KEY("SP0_TOTAL_CASH");
-        if (model == GAMEPLAY::GET_HASH_KEY("player_one")) stat = GAMEPLAY::GET_HASH_KEY("SP1_TOTAL_CASH");
-        else if (model == GAMEPLAY::GET_HASH_KEY("player_two")) stat = GAMEPLAY::GET_HASH_KEY("SP2_TOTAL_CASH");
+        Hash stat = GAMEPLAY::GET_HASH_KEY((char*)"SP0_TOTAL_CASH");
+        if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_one")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP1_TOTAL_CASH");
+        else if (model == GAMEPLAY::GET_HASH_KEY((char*)"player_two")) stat = GAMEPLAY::GET_HASH_KEY((char*)"SP2_TOTAL_CASH");
         int cash = 0;
         STATS::STAT_GET_INT(stat, &cash, -1);
-        STATS::STAT_SET_INT(stat, cash + amount, true);
+        int nextCash = cash + amount;
+        if (nextCash < 0) nextCash = 0;
+        STATS::STAT_SET_INT(stat, nextCash, TRUE);
     }
 
     inline void DisplayFuelBar() {
-        // Vi tri chuan tren minimap cho ti le man hinh iPhone
         float bgX = 0.085f;
         float bgY = 0.785f;
         float bgW = 0.140f;
@@ -90,14 +104,14 @@ namespace FuelMod {
 
     inline void Init() {
         if (initialized) return;
-        STREAMING::REQUEST_ANIM_DICT("weapon@w_sp_jerrycan");
+        STREAMING::REQUEST_ANIM_DICT((char*)"weapon@w_sp_jerrycan");
         for (int i = 0; i < 23; i++) {
             Blip b = UI::ADD_BLIP_FOR_COORD(kGasStations[i].x, kGasStations[i].y, kGasStations[i].z);
             UI::SET_BLIP_SPRITE(b, 361);
             UI::SET_BLIP_SCALE(b, 0.8f);
-            UI::SET_BLIP_AS_SHORT_RANGE(b, true);
-            UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME("STRING");
-            UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME("Gas Station");
+            UI::SET_BLIP_AS_SHORT_RANGE(b, TRUE);
+            UI::BEGIN_TEXT_COMMAND_SET_BLIP_NAME((char*)"STRING");
+            UI::_ADD_TEXT_COMPONENT_STRING((char*)"Gas Station");
             UI::END_TEXT_COMMAND_SET_BLIP_NAME(b);
             fuelBlips.push_back(b);
         }
@@ -106,17 +120,18 @@ namespace FuelMod {
 
     inline void Tick() {
         Init();
-        Player player = PLAYER::PLAYER_ID();
         Ped playerPed = PLAYER::PLAYER_PED_ID();
         if (!ENTITY::DOES_ENTITY_EXIST(playerPed) || ENTITY::IS_ENTITY_DEAD(playerPed)) return;
 
-        Vector3 playerPos = ENTITY::GET_ENTITY_COORDS(playerPed, true);
+        Vector3 playerPos = ENTITY::GET_ENTITY_COORDS(playerPed, TRUE);
 
-        if (PED::IS_PED_IN_ANY_VEHICLE(playerPed, false)) {
-            Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(playerPed, false);
+        if (PED::IS_PED_IN_ANY_VEHICLE(playerPed, FALSE)) {
+            Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(playerPed, FALSE);
             Hash model = ENTITY::GET_ENTITY_MODEL(veh);
-            bool isValid = VEHICLE::IS_THIS_MODEL_A_CAR(model) || VEHICLE::IS_THIS_MODEL_A_QUADBIKE(model) || VEHICLE::IS_THIS_MODEL_A_BIKE(model);
-            if (!isValid || VEHICLE::IS_THIS_MODEL_A_BICYCLE(model)) return;
+            bool isValid = (VEHICLE::IS_THIS_MODEL_A_CAR(model) != FALSE) ||
+                           (VEHICLE::IS_THIS_MODEL_A_QUADBIKE(model) != FALSE) ||
+                           (VEHICLE::IS_THIS_MODEL_A_BIKE(model) != FALSE);
+            if (!isValid || IsBicycleModel(model)) return;
 
             if (!inCar || currentCar != veh) {
                 inCar = true;
@@ -133,7 +148,7 @@ namespace FuelMod {
                     currentFuel = rndFuel;
                 }
                 gastankisDamaged = false;
-                VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
+                lastVehicleHealth = VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(currentCar);
             }
 
             DisplayFuelBar();
@@ -142,7 +157,7 @@ namespace FuelMod {
                 float speed = ENTITY::GET_ENTITY_SPEED(currentCar);
                 if (speed < 1.0f && currentFuel > 5.0f && !refillCar) {
                     for (int i = 0; i < 23; i++) {
-                        float dist2D = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, 0.0f, kGasStations[i].x, kGasStations[i].y, 0.0f, false);
+                        float dist2D = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, 0.0f, kGasStations[i].x, kGasStations[i].y, 0.0f, FALSE);
                         if (dist2D <= 12.0f) {
                             if (VEHICLE::IS_THIS_MODEL_A_BIKE(model) || VEHICLE::IS_THIS_MODEL_A_QUADBIKE(model)) {
                                 fuelCost = (int)std::floor(100.0f - currentFuel) / 2;
@@ -152,7 +167,7 @@ namespace FuelMod {
                             if (fuelCost > 0) {
                                 char buf[160];
                                 int money = GetPlayerMoney(playerPed);
-                                snprintf(buf, sizeof(buf), "Press ~INPUT_VEH_HORN~ to refuel~n~Cash: ~g~$%d~s~ | Cost: ~g~$%d", money, fuelCost);
+                                std::snprintf(buf, sizeof(buf), "Bam ~INPUT_VEH_HORN~ de do xang~n~Tien: ~g~$%d~s~ | Gia: ~g~$%d", money, fuelCost);
                                 ShowHelp(buf);
                                 if (CONTROLS::IS_CONTROL_PRESSED(2, 86)) {
                                     refillCar = true;
@@ -166,50 +181,44 @@ namespace FuelMod {
                     if (currentFuel < 100.0f) {
                         if (GetPlayerMoney(playerPed) >= fuelCost) {
                             currentFuel += 0.4f;
-                            VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
                             if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(currentCar)) {
-                                VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, false, true, true);
+                                VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, FALSE, TRUE, TRUE);
                             }
                         } else {
-                            Notify("~r~Not enough cash");
+                            Notify("~r~Khong du tien do xang!");
                             refillCar = false;
-                            if (currentFuel > 0.0f) VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, true, true, false);
+                            if (currentFuel > 0.0f) VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, TRUE, TRUE, FALSE);
                         }
                     } else {
                         currentFuel = 100.0f;
-                        VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
                         char buf[96];
-                        snprintf(buf, sizeof(buf), "Gas tank refilled~n~Cost ~g~$%d", fuelCost);
+                        std::snprintf(buf, sizeof(buf), "Da do day binh xang~n~Chi phi: ~g~$%d", fuelCost);
                         Notify(buf);
                         AddPlayerMoney(playerPed, -fuelCost);
                         refillCar = false;
-                        VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, true, true, false);
+                        VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, TRUE, TRUE, FALSE);
                     }
                 }
 
                 if (currentFuel > 0.0f) {
-                    float vehFuel = VEHICLE::_GET_VEHICLE_FUEL_LEVEL(currentCar);
-                    if (vehFuel < (currentFuel / 1.7f) - 0.2f && !gastankisDamaged) {
+                    float tankHp = VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(currentCar);
+                    if (tankHp < 650.0f && !gastankisDamaged) {
                         gastankisDamaged = true;
-                        currentFuel = vehFuel * 1.7f;
                     }
                     if (gastankisDamaged) {
                         currentFuel -= 0.02f;
-                        VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
                     }
                     if (speed > 1.0f && !gastankisDamaged) {
                         currentFuel -= speed * consMulti / 8000.0f;
-                        VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
                     }
                 } else {
                     currentFuel = 0.0f;
-                    VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, 0.0f);
                     if (VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING(currentCar)) {
-                        VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, false, true, true);
+                        VEHICLE::SET_VEHICLE_ENGINE_ON(currentCar, FALSE, TRUE, TRUE);
                     }
-                    UI::BEGIN_TEXT_COMMAND_PRINT("STRING");
-                    UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME("~r~OUT OF FUEL~s~");
-                    UI::END_TEXT_COMMAND_PRINT(1000, 1);
+                    UI::_SET_TEXT_ENTRY_2((char*)"STRING");
+                    UI::_ADD_TEXT_COMPONENT_STRING((char*)"~r~HET XANG~s~");
+                    UI::_DRAW_SUBTITLE_TIMED(1000, 1);
                 }
             }
         } else {
@@ -220,18 +229,18 @@ namespace FuelMod {
                 inCar = false;
             } else if (ENTITY::DOES_ENTITY_EXIST(currentCar)) {
                 Hash curWep = WEAPON::GET_SELECTED_PED_WEAPON(playerPed);
-                int ammo = WEAPON::GET_AMMO_IN_PED_WEAPON(playerPed, 883325847); // WEAPON_PETROLCAN
-                if (curWep == 883325847 && ammo > 0) {
-                    int boneWheel = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(currentCar, "wheel_lr");
-                    int boneTank = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(currentCar, "petroltank_l");
+                int ammo = WEAPON::GET_AMMO_IN_PED_WEAPON(playerPed, (Hash)883325847); // WEAPON_PETROLCAN
+                if (curWep == (Hash)883325847 && ammo > 0) {
+                    int boneWheel = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(currentCar, (char*)"wheel_lr");
+                    int boneTank = ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(currentCar, (char*)"petroltank_l");
                     Vector3 posWheel = ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(currentCar, boneWheel);
                     Vector3 posTank = ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(currentCar, boneTank);
 
-                    float d1 = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, playerPos.z, posWheel.x, posWheel.y, posWheel.z, true);
-                    float d2 = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, playerPos.z, posTank.x, posTank.y, posTank.z, true);
+                    float d1 = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, playerPos.z, posWheel.x, posWheel.y, posWheel.z, TRUE);
+                    float d2 = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(playerPos.x, playerPos.y, playerPos.z, posTank.x, posTank.y, posTank.z, TRUE);
 
                     if (d1 < 1.7f || d2 < 1.7f) {
-                        ShowHelp("Hold ~INPUT_VEH_HORN~ to refuel with Jerry Can");
+                        ShowHelp("Giu ~INPUT_VEH_HORN~ de do xang bang can");
                         DisplayFuelBar();
                         const char* platePtr = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT(currentCar);
                         std::string plate = platePtr ? platePtr : "DEFAULT";
@@ -239,17 +248,16 @@ namespace FuelMod {
 
                         if (CONTROLS::IS_CONTROL_PRESSED(2, 86) && currentFuel < 100.0f) {
                             currentFuel += 0.1f;
-                            VEHICLE::SET_VEHICLE_FUEL_LEVEL(currentCar, currentFuel / 1.7f);
-                            WEAPON::SET_PED_AMMO(playerPed, 883325847, ammo - 8);
+                            WEAPON::SET_PED_AMMO(playerPed, (Hash)883325847, ammo - 8);
 
-                            Vector3 carPos = ENTITY::GET_ENTITY_COORDS(currentCar, true);
+                            Vector3 carPos = ENTITY::GET_ENTITY_COORDS(currentCar, TRUE);
                             float heading = GAMEPLAY::GET_HEADING_FROM_VECTOR_2D(carPos.x - playerPos.x, carPos.y - playerPos.y);
                             ENTITY::SET_ENTITY_HEADING(playerPed, heading);
 
-                            if (!ENTITY::IS_ENTITY_PLAYING_ANIM(playerPed, "weapon@w_sp_jerrycan", "fire", 3)) {
-                                STREAMING::REQUEST_ANIM_DICT("weapon@w_sp_jerrycan");
-                                if (STREAMING::HAS_ANIM_DICT_LOADED("weapon@w_sp_jerrycan")) {
-                                    AI::TASK_PLAY_ANIM(playerPed, "weapon@w_sp_jerrycan", "fire", 1.0f, -1.0f, 600, 16, 0.0f, false, false, false);
+                            if (!ENTITY::IS_ENTITY_PLAYING_ANIM(playerPed, (char*)"weapon@w_sp_jerrycan", (char*)"fire", 3)) {
+                                STREAMING::REQUEST_ANIM_DICT((char*)"weapon@w_sp_jerrycan");
+                                if (STREAMING::HAS_ANIM_DICT_LOADED((char*)"weapon@w_sp_jerrycan")) {
+                                    AI::TASK_PLAY_ANIM(playerPed, (char*)"weapon@w_sp_jerrycan", (char*)"fire", 1.0f, -1.0f, 600, 16, 0.0f, FALSE, FALSE, FALSE);
                                 }
                             }
                             carsList[plate] = currentFuel;
