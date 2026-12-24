@@ -15,6 +15,10 @@
 #include "ui_input.h"
 #include "apartments.h"
 #include "lifestyle.h"
+#include "fuel_script.h"
+#include "sitting_mod.h"
+#include "bank_heist.h"
+
 
 #ifndef TRUE
 #define TRUE 1
@@ -1967,17 +1971,36 @@ void ScriptMain() {
             }
         }
 
-        if (g_F5PressedFlag) {
-            g_F5PressedFlag = false;
-            if (g_MenuMode == MENU_NONE) {
-                g_MenuFromPhone = true;
-                g_MenuCursor = 0;
-                g_MenuMode = MENU_PHONE;
-                PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-            } else if (g_MenuMode == MENU_PHONE || g_MenuMode == MENU_D8_PHONE || g_MenuMode == MENU_D8_BUY || g_MenuMode == MENU_D8_SELL) {
-                CloseMenu();
+                // 1. Mod Do xang
+        FuelMod::Tick();
+
+        // 2. Mod Ngoi ghe ngoai pho (khong trung 24 diem ngoi trong can ho)
+        if (g_MenuMode == MENU_NONE && !g_Chuong2Lifestyle.IsMenuOpen() && !g_Chuong2Lifestyle.IsSitting()) {
+            const Chuong2::SeatSpot* aptSeat = g_Chuong2Apts.FindClosestSeat(pos.x, pos.y, pos.z);
+            if (!aptSeat) {
+                SittingMod::Tick();
             }
         }
+
+        // 3. Mod Cuop ATM / Ngan hang + Dien thoai F5
+        bool bankF5 = false;
+        if (g_F5PressedFlag) {
+            if (g_MenuMode == MENU_NONE && BankHeistMod::IsPlayerAtAnyActionPoint(pos)) {
+                g_F5PressedFlag = false;
+                bankF5 = true;
+            } else {
+                g_F5PressedFlag = false;
+                if (g_MenuMode == MENU_NONE) {
+                    g_MenuFromPhone = true;
+                    g_MenuCursor = 0;
+                    g_MenuMode = MENU_PHONE;
+                    PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                } else if (g_MenuMode == MENU_PHONE || g_MenuMode == MENU_D8_PHONE || g_MenuMode == MENU_D8_BUY || g_MenuMode == MENU_D8_SELL) {
+                    CloseMenu();
+                }
+            }
+        }
+        BankHeistMod::Tick(bankF5);
 
         if (g_MenuMode != MENU_NONE) {
             RenderMenu();
@@ -2247,6 +2270,8 @@ void DllMain(void* hInstance, unsigned int reason, void* reserved) {
             ClearGarageCars();
             ClearOutVehicles();
             ReleaseActiveInterior();
+            SittingMod::CleanupProps();
+            BankHeistMod::ClearZonePeds();
             scriptUnregister(hInstance);
             break;
     }
