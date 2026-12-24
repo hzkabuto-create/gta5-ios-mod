@@ -21,20 +21,20 @@ namespace SittingMod {
     };
 
     inline void ShowHelp(const char* text) {
-        UI::BEGIN_TEXT_COMMAND_DISPLAY_HELP("STRING");
-        UI::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(text);
-        UI::END_TEXT_COMMAND_DISPLAY_HELP(0, 0, 1, -1);
+        UI::_SET_TEXT_COMPONENT_FORMAT((char*)"STRING");
+        UI::_ADD_TEXT_COMPONENT_STRING((char*)text);
+        UI::_DISPLAY_HELP_TEXT_FROM_STRING_LABEL(0, FALSE, TRUE, -1);
     }
 
     inline void PlayAnimSafe(Ped ped, const char* dict, const char* name, int duration, int flag) {
-        STREAMING::REQUEST_ANIM_DICT(dict);
+        STREAMING::REQUEST_ANIM_DICT((char*)dict);
         int tries = 0;
-        while (!STREAMING::HAS_ANIM_DICT_LOADED(dict) && tries < 30) {
-            WAIT(10);
+        while (!STREAMING::HAS_ANIM_DICT_LOADED((char*)dict) && tries < 30) {
+            scriptWait(10);
             tries++;
         }
-        if (STREAMING::HAS_ANIM_DICT_LOADED(dict)) {
-            AI::TASK_PLAY_ANIM(ped, dict, name, 8.0f, -4.0f, duration, flag, 0.0f, false, false, false);
+        if (STREAMING::HAS_ANIM_DICT_LOADED((char*)dict)) {
+            AI::TASK_PLAY_ANIM(ped, (char*)dict, (char*)name, 8.0f, -4.0f, duration, flag, 0.0f, FALSE, FALSE, FALSE);
         }
     }
 
@@ -54,13 +54,13 @@ namespace SittingMod {
         Ped ped = PLAYER::PLAYER_PED_ID();
         if (!ENTITY::DOES_ENTITY_EXIST(ped) || ENTITY::IS_ENTITY_DEAD(ped)) return;
 
-        Vector3 pPos = ENTITY::GET_ENTITY_COORDS(ped, true);
+        Vector3 pPos = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
 
-        if (status == -1 && !PED::IS_PED_IN_ANY_VEHICLE(ped, false) && PLAYER::GET_PLAYER_WANTED_LEVEL(player) == 0) {
+        if (status == -1 && !PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE) && PLAYER::GET_PLAYER_WANTED_LEVEL(player) == 0) {
             for (int i = 0; i < 8; i++) {
-                Object obj = OBJECT::GET_CLOSEST_OBJECT_OF_TYPE(pPos.x, pPos.y, pPos.z, 2.0f, kSeatModels[i], false, false, false);
-                if (ENTITY::DOES_ENTITY_EXIST(obj)) {
-                    ShowHelp("Press ~INPUT_CONTEXT~ to sit down.");
+                Object obj = OBJECT::GET_CLOSEST_OBJECT_OF_TYPE(pPos.x, pPos.y, pPos.z, 2.0f, kSeatModels[i], FALSE, FALSE, FALSE);
+                if (obj && ENTITY::DOES_ENTITY_EXIST(obj)) {
+                    ShowHelp("Bam ~INPUT_CONTEXT~ de ngoi xuong.");
                     if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, 51)) {
                         seatObj = obj;
                         status = 0;
@@ -71,7 +71,7 @@ namespace SittingMod {
         }
 
         if (status == 0 && ENTITY::DOES_ENTITY_EXIST(seatObj)) {
-            Vector3 sPos = ENTITY::GET_ENTITY_COORDS(seatObj, true);
+            Vector3 sPos = ENTITY::GET_ENTITY_COORDS(seatObj, TRUE);
             Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(seatObj);
             float sHead = ENTITY::GET_ENTITY_HEADING(seatObj);
 
@@ -83,7 +83,7 @@ namespace SittingMod {
             stepTimer = GAMEPLAY::GET_GAME_TIMER();
             status = 1;
         } else if (status == 1 && ENTITY::DOES_ENTITY_EXIST(seatObj)) {
-            bool atCoord = ENTITY::IS_ENTITY_AT_COORD(ped, entryCoords.x, entryCoords.y, entryCoords.z, 1.2f, 1.2f, 1.5f, false, true, 0);
+            bool atCoord = (ENTITY::IS_ENTITY_AT_COORD(ped, entryCoords.x, entryCoords.y, entryCoords.z, 1.2f, 1.2f, 1.5f, FALSE, TRUE, 0) != FALSE);
             if (atCoord || (GAMEPLAY::GET_GAME_TIMER() - stepTimer > 2200)) {
                 float sHead = ENTITY::GET_ENTITY_HEADING(seatObj);
                 ENTITY::SET_ENTITY_HEADING(ped, sHead - 180.0f);
@@ -99,7 +99,7 @@ namespace SittingMod {
                 else if (h == (Hash)291348133) attachOffset = 0.05f;
                 else attachOffset = 0.50f;
 
-                ENTITY::ATTACH_ENTITY_TO_ENTITY(ped, seatObj, 0, 0.0f, 0.0f, attachOffset, 0.0f, 0.0f, -180.0f, false, false, false, false, 2, true);
+                ENTITY::ATTACH_ENTITY_TO_ENTITY(ped, seatObj, 0, 0.0f, 0.0f, attachOffset, 0.0f, 0.0f, -180.0f, FALSE, FALSE, FALSE, FALSE, 2, TRUE);
                 stepTimer = GAMEPLAY::GET_GAME_TIMER();
                 status = 3;
             }
@@ -110,9 +110,8 @@ namespace SittingMod {
                 status = 4;
             }
         } else if (status == 4) {
-            ShowHelp("Press ~INPUT_COVER~ to change pose.~n~Press ~INPUT_CONTEXT~ to stand up.");
+            ShowHelp("Bam ~INPUT_COVER~ de doi tu the.~n~Bam ~INPUT_CONTEXT~ de dung day.");
 
-            // Hoi 1 mau moi 500ms nhu RegenerateHealth.cs
             if (GAMEPLAY::GET_GAME_TIMER() > healTimer) {
                 healTimer = GAMEPLAY::GET_GAME_TIMER() + 500;
                 int hp = ENTITY::GET_ENTITY_HEALTH(ped);
@@ -120,7 +119,6 @@ namespace SittingMod {
                 if (hp < maxHp) ENTITY::SET_ENTITY_HEALTH(ped, hp + 1);
             }
 
-            // Doi tu the ngoi (7 kieu)
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, 44)) {
                 animIndex = (animIndex + 1) % 7;
                 CleanupProps();
@@ -130,37 +128,40 @@ namespace SittingMod {
                 else if (animIndex == 3) PlayAnimSafe(ped, "amb@prop_human_seat_chair@male@recline_b@base_b", "base_b", -1, 9);
                 else if (animIndex == 4) PlayAnimSafe(ped, "amb@prop_human_seat_chair@male@elbows_on_knees@base", "base", -1, 9);
                 else if (animIndex == 5) {
-                    Hash canHash = GAMEPLAY::GET_HASH_KEY("prop_ld_can_01b");
+                    Hash canHash = GAMEPLAY::GET_HASH_KEY((char*)"prop_ld_can_01b");
                     STREAMING::REQUEST_MODEL(canHash);
+                    int tries = 0;
+                    while (!STREAMING::HAS_MODEL_LOADED(canHash) && tries < 25) { scriptWait(10); tries++; }
                     if (STREAMING::HAS_MODEL_LOADED(canHash)) {
-                        propDrink = OBJECT::CREATE_OBJECT(canHash, pPos.x, pPos.y, pPos.z, true, true, false);
-                        ENTITY::ATTACH_ENTITY_TO_ENTITY(propDrink, ped, PED::GET_PED_BONE_INDEX(ped, 28422), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, true, true, false, false, 2, true);
+                        propDrink = OBJECT::CREATE_OBJECT(canHash, pPos.x, pPos.y, pPos.z, TRUE, TRUE, FALSE);
+                        ENTITY::ATTACH_ENTITY_TO_ENTITY(propDrink, ped, PED::GET_PED_BONE_INDEX(ped, 28422), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, TRUE, TRUE, FALSE, FALSE, 2, TRUE);
                     }
                     PlayAnimSafe(ped, "amb@prop_human_seat_chair_drink@male@generic@idle_a", "idle_a", -1, 49);
                 } else if (animIndex == 6) {
-                    Hash foodHash = GAMEPLAY::GET_HASH_KEY("p_amb_bagel_01");
+                    Hash foodHash = GAMEPLAY::GET_HASH_KEY((char*)"p_amb_bagel_01");
                     STREAMING::REQUEST_MODEL(foodHash);
+                    int tries = 0;
+                    while (!STREAMING::HAS_MODEL_LOADED(foodHash) && tries < 25) { scriptWait(10); tries++; }
                     if (STREAMING::HAS_MODEL_LOADED(foodHash)) {
-                        propEat = OBJECT::CREATE_OBJECT(foodHash, pPos.x, pPos.y, pPos.z, true, true, false);
-                        ENTITY::ATTACH_ENTITY_TO_ENTITY(propEat, ped, PED::GET_PED_BONE_INDEX(ped, 28422), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, true, true, false, false, 2, true);
+                        propEat = OBJECT::CREATE_OBJECT(foodHash, pPos.x, pPos.y, pPos.z, TRUE, TRUE, FALSE);
+                        ENTITY::ATTACH_ENTITY_TO_ENTITY(propEat, ped, PED::GET_PED_BONE_INDEX(ped, 28422), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, TRUE, TRUE, FALSE, FALSE, 2, TRUE);
                     }
                     PlayAnimSafe(ped, "amb@prop_human_seat_chair_food@male@idle_a", "idle_a", -1, 49);
                 }
             }
 
-            // Dung day
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, 51)) {
                 CleanupProps();
                 PlayAnimSafe(ped, "amb@prop_human_seat_chair@male@generic@exit", "exit_forward", -1, 8);
-                WAIT(800);
-                ENTITY::DETACH_ENTITY(ped, true, true);
+                scriptWait(800);
+                ENTITY::DETACH_ENTITY(ped, TRUE, TRUE);
                 animIndex = 0;
                 status = -1;
             }
 
             if (ENTITY::IS_ENTITY_DEAD(ped) || PED::IS_PED_RAGDOLL(ped)) {
                 CleanupProps();
-                ENTITY::DETACH_ENTITY(ped, true, true);
+                ENTITY::DETACH_ENTITY(ped, TRUE, TRUE);
                 animIndex = 0;
                 status = -1;
             }
