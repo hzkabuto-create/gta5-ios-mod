@@ -66,7 +66,7 @@ static const char* const kSitPoseScenarios[static_cast<int>(SitPose::Count)] = {
     "PROP_HUMAN_SEAT_ARMCHAIR",
     "PROP_HUMAN_SEAT_BENCH",
     "PROP_HUMAN_SEAT_BAR",
-    "PROP_HUMAN_SEAT_CHAIR_DRINK",
+    "PROP_HUMAN_SEAT_CHAIR", // Khong tu sinh ly/dia de tranh chong prop
     "PROP_HUMAN_SEAT_CHAIR_UPRIGHT",
     "WORLD_HUMAN_SUNBATHE_BACK"
 };
@@ -158,14 +158,19 @@ public:
             }
         }
 
-        // 3. Xu ly nut bam trong menu Sinh hoat (chi hien khi nguoi choi chu dong bam B luc dang ngoi)
+        // Khoa dien thoai goc (27) khi dang mo menu sinh hoat / cam ly / hut de khong mo chong
+        if (menuOpen_ || activeDrink_ != DrinkKind::None || isSmoking_) {
+            CONTROLS::DISABLE_CONTROL_ACTION(0, 27, TRUE);
+        }
+
+        // 3. Xu ly nut bam trong menu Sinh hoat (KHONG dung ~INPUT_*~ de tranh de nut cam ung iOS)
         if (menuOpen_) {
             HandleMenuInput(ped, state, save);
             DrawMenu(state);
         } else if (activeDrink_ != DrinkKind::None) {
             ShowHelp(isSitting_
-                ? "Dang ngoi uong: ~INPUT_CONTEXT~ nhap ngum | ~INPUT_FRONTEND_CANCEL~ bo ly | Nhay de dung"
-                : "Dang cam do uong: ~INPUT_CONTEXT~ nhap ngum | ~INPUT_FRONTEND_CANCEL~ bo ly");
+                ? "E: nhap ngum | B: bo ly | Nhay: dung day"
+                : "E: nhap ngum | B: bo ly");
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlContext)) {
                 SipActiveDrink(ped, state, save);
             } else if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlCancel)) {
@@ -173,7 +178,7 @@ public:
                 Notify("~b~Da dat ly xuong.");
             }
         } else if (isSitting_) {
-            ShowHelp("Dang ngoi thu gian: Nhay/Chay de dung day | ~INPUT_FRONTEND_CANCEL~ goi do uong/hut");
+            ShowHelp("B: goi do uong/hut | Nhay/Chay: dung day");
             if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, kCtrlCancel)) {
                 menuOpen_ = true;
                 cursor_ = 0;
@@ -223,6 +228,8 @@ public:
     // Cam ly ca phe / whisky / bia / nuoc ngot tren tay phai (bone 28422)
     void EquipDrink(Ped ped, DrinkKind kind) {
         ClearHandProp(ped);
+        isSmoking_ = false;
+        if (!isSitting_) AI::CLEAR_PED_TASKS(ped);
         if (kind == DrinkKind::None) return;
 
         const char* propName = "p_amb_coffeecup_01";
@@ -347,18 +354,17 @@ public:
         }
     }
 
-    // Ngoi NGAY tai dung toa do ghe da hieu chinh zOffset + goc camera chill 3/4
-    // KHONG tu bat menu lua chon chan man hinh!
+    // Ngoi NGAY tai dung toa do ghe (KHONG cong/tru zOffset kep, KHONG khoa camera!)
     void StartSeatSpot(GameState& state, float x, float y, float z, float zOffset, float heading, SitPose pose, bool openMenuAfter = false) {
         const Ped ped = PLAYER::PLAYER_PED_ID();
         if (!ENTITY::DOES_ENTITY_EXIST(ped)) return;
         lastStandPos_ = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
         lastStandValid_ = true;
 
+        ClearHandProp(ped);
         AI::CLEAR_PED_TASKS_IMMEDIATELY(ped);
         const char* scen = kSitPoseScenarios[static_cast<int>(pose)];
         const float sitZ = z + zOffset;
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, x, y, sitZ + 0.05f, FALSE, FALSE, FALSE);
         ENTITY::SET_ENTITY_HEADING(ped, heading);
         AI::TASK_START_SCENARIO_AT_POSITION(
             ped, const_cast<char*>(scen),
@@ -367,7 +373,6 @@ public:
         );
         isSitting_ = true;
         activePose_ = pose;
-        CreateChillCam(ped, x, y, sitZ, heading);
         if (openMenuAfter && !menuOpen_) {
             menuOpen_ = true;
             cursor_ = 0;
@@ -399,21 +404,8 @@ public:
 private:
     Cam chillCam_ = 0;
 
-    void CreateChillCam(Ped ped, float x, float y, float z, float headingDeg) {
-        DestroyChillCam();
-        const float rad = (headingDeg + 145.0f) * 0.01745329f;
-        const float camX = x + std::sin(rad) * 2.15f;
-        const float camY = y + std::cos(rad) * 2.15f;
-        const float camZ = z + 1.05f;
-        Cam c = CAM::CREATE_CAM(const_cast<char*>("DEFAULT_SCRIPTED_CAMERA"), TRUE);
-        if (c) {
-            CAM::SET_CAM_COORD(c, camX, camY, camZ);
-            CAM::POINT_CAM_AT_ENTITY(c, ped, 0.0f, 0.0f, 0.25f, TRUE);
-            CAM::SET_CAM_FOV(c, 50.0f);
-            CAM::SET_CAM_ACTIVE(c, TRUE);
-            CAM::RENDER_SCRIPT_CAMS(TRUE, TRUE, 500, TRUE, FALSE);
-            chillCam_ = c;
-        }
+    void CreateChillCam(Ped, float, float, float, float) {
+        // Da bo khoa camera theo yeu cau: luon dung camera goc de xoay 360 do tu do
     }
 
     void DestroyChillCam() {
