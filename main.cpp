@@ -1140,23 +1140,7 @@ static void ExitGarage(int driveOutSlot) {
     CAM::DO_SCREEN_FADE_IN(kFadeMs);
 }
 
-static void StoreCurrentVehicle(int idx) {
-    Property& p = g_Props[idx];
-    if (p.garageCapacity <= 0) return;
-    Ped ped = PLAYER::PLAYER_PED_ID();
-    if (!PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) return;
-
-    int slot = -1;
-    for (int s = 0; s < p.garageCapacity; ++s) {
-        if (!p.cars[s].used) { slot = s; break; }
-    }
-    if (slot == -1) {
-        ShowNotification("~r~Garage da day!");
-        return;
-    }
-
-    Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
-    SavedCar& sc = p.cars[slot];
+static void CaptureVehicleToSlot(Vehicle veh, SavedCar& sc) {
     ResetSavedCar(sc);
     sc.used  = true;
     sc.model = ENTITY::GET_ENTITY_MODEL(veh);
@@ -1184,6 +1168,64 @@ static void StoreCurrentVehicle(int idx) {
     const char* plate = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT(veh);
     if (plate) { std::strncpy(sc.plate, plate, 15); sc.plate[15] = '\0'; SanitizeCsvField(sc.plate); }
     else sc.plate[0] = '\0';
+}
+
+static bool AutoSaveParkedVehicleInGarage(int idx, Vehicle veh) {
+    Property& p = g_Props[idx];
+    if (p.garageCapacity <= 0 || !ENTITY::DOES_ENTITY_EXIST(veh)) return false;
+
+    const Hash model = ENTITY::GET_ENTITY_MODEL(veh);
+    char cleanPlate[16] = {};
+    const char* rawPlate = VEHICLE::GET_VEHICLE_NUMBER_PLATE_TEXT(veh);
+    if (rawPlate) {
+        std::strncpy(cleanPlate, rawPlate, 15);
+        cleanPlate[15] = '\0';
+        SanitizeCsvField(cleanPlate);
+    }
+
+    int slot = -1;
+    // Uu tien cap nhat dung slot neu trung bien so + model
+    for (int s = 0; s < p.garageCapacity; ++s) {
+        if (p.cars[s].used && p.cars[s].model == model && std::strcmp(p.cars[s].plate, cleanPlate) == 0) {
+            slot = s;
+            break;
+        }
+    }
+    if (slot == -1) {
+        for (int s = 0; s < p.garageCapacity; ++s) {
+            if (!p.cars[s].used) { slot = s; break; }
+        }
+    }
+    if (slot == -1) {
+        ShowNotification("~y~Garage nha mat dat da day slot luu.");
+        return false;
+    }
+
+    CaptureVehicleToSlot(veh, p.cars[slot]);
+    SaveData();
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "~g~Da tu dong luu xe trong garage (Slot %d).", slot + 1);
+    ShowNotification(msg);
+    return true;
+}
+
+static void StoreCurrentVehicle(int idx) {
+    Property& p = g_Props[idx];
+    if (p.garageCapacity <= 0) return;
+    Ped ped = PLAYER::PLAYER_PED_ID();
+    if (!PED::IS_PED_IN_ANY_VEHICLE(ped, FALSE)) return;
+
+    int slot = -1;
+    for (int s = 0; s < p.garageCapacity; ++s) {
+        if (!p.cars[s].used) { slot = s; break; }
+    }
+    if (slot == -1) {
+        ShowNotification("~r~Garage da day!");
+        return;
+    }
+
+    Vehicle veh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
+    CaptureVehicleToSlot(veh, p.cars[slot]);
 
     // Neu xe nay dang co blip ngoai map thi go bo
     for (int i = 0; i < kMaxOutVehicles; ++i) {
@@ -2027,6 +2069,30 @@ void ScriptMain() {
             continue;
         }
 
+        // Tu dong luu xe khi chu nha buoc xuong xe ben trong garage cua nha mat dat (khong can bam nut)
+        static bool s_WasInVeh = false;
+        static Vehicle s_LastVeh = 0;
+        if (inVeh) {
+            s_WasInVeh = true;
+            s_LastVeh = PED::GET_VEHICLE_PED_IS_IN(ped, FALSE);
+        } else if (s_WasInVeh) {
+            s_WasInVeh = false;
+            if (s_LastVeh && ENTITY::DOES_ENTITY_EXIST(s_LastVeh)) {
+                Vector3 vpos = ENTITY::GET_ENTITY_COORDS(s_LastVeh, TRUE);
+                for (int gi = 0; gi < kMaxProperties; ++gi) {
+                    Property& gp = g_Props[gi];
+                    if (gp.ownerChar == myChar && !gp.useElevator && gp.hasBuiltInGarageDoor && gp.garageCapacity > 0) {
+                        float dVehGar = DistSq(vpos.x, vpos.y, vpos.z, gp.garInPos.x, gp.garInPos.y, gp.garInPos.z);
+                        if (dVehGar <= 144.0f && std::fabs(vpos.z - gp.garInPos.z) < 4.5f) {
+                            AutoSaveParkedVehicleInGarage(gi, s_LastVeh);
+                            break;
+                        }
+                    }
+                }
+            }
+            s_LastVeh = 0;
+        }
+
         // 2. BEN NGOAI & BEN TRONG 5 CAN HO MOI
         for (int i = 0; i < kMaxProperties; ++i) {
             Property& p = g_Props[i];
@@ -2063,13 +2129,7 @@ void ScriptMain() {
                         if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { EnterApartment(i); break; }
                     }
                 }
-            } else if (p.hasGateLock && owned && !inVeh && dDoor >= 6.25f) {
-                float dGate = DistSq(pos.x, pos.y, pos.z, p.gatePos.x, p.gatePos.y, p.gatePos.z);
-                if (dGate < 4.8f) {
-                    ShowHelp("Bam ~INPUT_CONTEXT~ de mo cong vao nha");
-                    if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, INPUT_CONTEXT)) { EnterApartment(i); break; }
-                }
-            }
+            } // Nha mat dat (!useElevator): chu nha di bo ra/vao hoan toan tu nhien, KHONG hoi nut bam!
 
             if (dDoor < 225.0f) {
                 if (!g_BannerRequested) {
