@@ -2249,7 +2249,6 @@ void DllMain(void* hInstance, unsigned int reason, void* reserved) {
             ClearOutVehicles();
             ReleaseActiveInterior();
             SittingMod::CleanupProps();
-            BankHeistMod::ClearZonePeds();
             scriptUnregister(hInstance);
             break;
     }
