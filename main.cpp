@@ -17,8 +17,6 @@
 #include "lifestyle.h"
 #include "fuel_script.h"
 #include "sitting_mod.h"
-#include "bank_heist.h"
-
 
 #ifndef TRUE
 #define TRUE 1
@@ -1981,26 +1979,6 @@ void ScriptMain() {
                 SittingMod::Tick();
             }
         }
-
-        // 3. Mod Cuop ATM / Ngan hang + Dien thoai F5
-        bool bankF5 = false;
-        if (g_F5PressedFlag) {
-            if (g_MenuMode == MENU_NONE && BankHeistMod::IsPlayerAtAnyActionPoint(pos)) {
-                g_F5PressedFlag = false;
-                bankF5 = true;
-            } else {
-                g_F5PressedFlag = false;
-                if (g_MenuMode == MENU_NONE) {
-                    g_MenuFromPhone = true;
-                    g_MenuCursor = 0;
-                    g_MenuMode = MENU_PHONE;
-                    PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-                } else if (g_MenuMode == MENU_PHONE || g_MenuMode == MENU_D8_PHONE || g_MenuMode == MENU_D8_BUY || g_MenuMode == MENU_D8_SELL) {
-                    CloseMenu();
-                }
-            }
-        }
-        BankHeistMod::Tick(bankF5);
 
         if (g_MenuMode != MENU_NONE) {
             RenderMenu();
