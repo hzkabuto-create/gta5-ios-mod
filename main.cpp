@@ -14,9 +14,18 @@
 #include "streamer.h"
 #include "ui_input.h"
 #include "apartments.h"
-#include "lifestyle.h"
 #include "fuel_script.h"
-#include "sitting_mod.h"
+#include "autoshop_cutscenes.h"
+#include "autoshop_base.h"
+#include "autoshop_services.h"
+#include "contract_union_depository.h"
+#include "contract_superdollar.h"
+#include "contract_agency_deal.h"
+#include "contract_lost.h"
+#include "contract_bank.h"
+#include "contract_prison.h"
+#include "contract_ecu_job.h"
+#include "contract_data.h"
 
 #ifndef TRUE
 #define TRUE 1
@@ -1972,13 +1981,31 @@ void ScriptMain() {
                 // 1. Mod Do xang
         FuelMod::Tick();
 
-        // 2. Mod Ngoi ghe ngoai pho (khong trung 24 diem ngoi trong can ho)
-        if (g_MenuMode == MENU_NONE && !g_Chuong2Lifestyle.IsMenuOpen() && !g_Chuong2Lifestyle.IsSitting()) {
-            const Chuong2::SeatSpot* aptSeat = g_Chuong2Apts.FindClosestSeat(pos.x, pos.y, pos.z);
-            if (!aptSeat) {
-                SittingMod::Tick();
-            }
+            // 2. He thong Auto Shop & 8 Hop dong cuop Online
+    AutoShopMod::Tick();
+    AutoShopServices::Tick();
+    ContractUD::Tick();
+    ContractSuperdollar::Tick();
+    ContractAgencyDeal::Tick();
+    ContractLost::Tick();
+    ContractBank::Tick();
+    ContractPrison::Tick();
+    ContractECUJob::Tick();
+    ContractData::Tick();
+
+    // 3. Mo dien thoai iFruit (F5)
+    if (g_F5PressedFlag) {
+        g_F5PressedFlag = false;
+        if (g_MenuMode == MENU_NONE) {
+            g_MenuFromPhone = true;
+            g_MenuCursor = 0;
+            g_MenuMode = MENU_PHONE;
+            PlaySoundUI("SELECT", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+        } else if (g_MenuMode == MENU_PHONE || g_MenuMode == MENU_D8_PHONE || g_MenuMode == MENU_D8_BUY || g_MenuMode == MENU_D8_SELL) {
+            CloseMenu();
         }
+    }
+
 
         if (g_MenuMode != MENU_NONE) {
             RenderMenu();
@@ -2248,7 +2275,17 @@ void DllMain(void* hInstance, unsigned int reason, void* reserved) {
             ClearGarageCars();
             ClearOutVehicles();
             ReleaseActiveInterior();
-            SittingMod::CleanupProps();
+                     AutoShopMod::Shutdown();
+         AutoShopServices::Shutdown();
+         ContractUD::Cleanup();
+         ContractSuperdollar::Cleanup();
+         ContractAgencyDeal::Cleanup();
+         ContractLost::Cleanup();
+         ContractBank::Cleanup();
+         ContractPrison::Cleanup();
+         ContractECUJob::Cleanup();
+         ContractData::Cleanup();
+
             scriptUnregister(hInstance);
             break;
     }
