@@ -186,7 +186,6 @@ namespace ContractECUJob {
                 if (STREAMING::HAS_MODEL_LOADED(m1)) {
                     trainEngine = VEHICLE::CREATE_MISSION_TRAIN(15, 420.0f, 3260.0f, 41.2f, TRUE);
                     VEHICLE::SET_TRAIN_SPEED(trainEngine, 14.0f);
-                    VEHICLE::SET_TRAIN_CRUISE_SPEED(trainEngine, 14.0f);
                 }
                 if (objBlip != 0) UI::REMOVE_BLIP(&objBlip);
                 objBlip = UI::ADD_BLIP_FOR_ENTITY(trainEngine);
@@ -208,7 +207,6 @@ namespace ContractECUJob {
 
                 if (brakesDestroyed >= 100) {
                     VEHICLE::SET_TRAIN_SPEED(trainEngine, 0.0f);
-                    VEHICLE::SET_TRAIN_CRUISE_SPEED(trainEngine, 0.0f);
                     ENTITY::FREEZE_ENTITY_POSITION(trainEngine, TRUE);
                     SpawnMerc("s_m_y_blackops_01", tPos.x + 6.0f, tPos.y, tPos.z, 90.0f, "WEAPON_CARBINERIFLE");
                     SpawnMerc("s_m_y_blackops_02", tPos.x - 6.0f, tPos.y, tPos.z, 270.0f, "WEAPON_ASSAULTSHOTGUN");
