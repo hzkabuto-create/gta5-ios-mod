@@ -258,7 +258,7 @@ namespace AutoShopMod {
         int interiorId = INTERIOR::GET_INTERIOR_AT_COORDS(-1350.0f, 160.0f, -100.0f);
         if (!INTERIOR::IS_VALID_INTERIOR(interiorId)) return;
 
-        INTERIOR::_LOAD_INTERIOR(interiorId);
+        INTERIOR::PIN_INTERIOR_IN_MEMORY(interiorId);
         for (int s = 1; s <= 9; s++) {
             char setName[32];
             std::snprintf(setName, sizeof(setName), "entity_set_style_%d", s);
