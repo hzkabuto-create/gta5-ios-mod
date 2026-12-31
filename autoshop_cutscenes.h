@@ -127,22 +127,22 @@ namespace AutoShopCutscenes {
         Ped playerPed = PLAYER::PLAYER_PED_ID();
         startPos = ENTITY::GET_ENTITY_COORDS(playerPed, TRUE);
 
-        CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(playerPed, (char*)"MP_1", 0, 0, 64);
+        CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(playerPed, (Any*)"MP_1", 0, 0, 64);
 
         Vehicle lastVeh = PED::GET_VEHICLE_PED_IS_IN(playerPed, TRUE);
         if (lastVeh != 0 && ENTITY::DOES_ENTITY_EXIST(lastVeh)) {
-            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(lastVeh, (char*)"MPH_Car", 0, 0, 64);
+            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(lastVeh, (Any*)"MPH_Car", 0, 0, 64);
         }
 
         dummyPed1 = CreateHiddenDummy(startPos);
         dummyPed2 = CreateHiddenDummy(startPos);
         dummyPed3 = CreateHiddenDummy(startPos);
-        if (dummyPed1) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed1, (char*)"MP_2", 0, 0, 64);
-        if (dummyPed2) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed2, (char*)"MP_3", 0, 0, 64);
-        if (dummyPed3) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed3, (char*)"MP_4", 0, 0, 64);
+        if (dummyPed1) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed1, (Any*)"MP_2", 0, 0, 64);
+        if (dummyPed2) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed2, (Any*)"MP_3", 0, 0, 64);
+        if (dummyPed3) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyPed3, (Any*)"MP_4", 0, 0, 64);
 
         if (id == CS_DELIVER_CUSTOMER_CAR && argEnt1 != 0 && ENTITY::DOES_ENTITY_EXIST(argEnt1)) {
-            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(argEnt1, (char*)"Delivery_vehicle", 0, 0, 64);
+            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(argEnt1, (Any*)"Delivery_vehicle", 0, 0, 64);
             Hash custHash = GAMEPLAY::GET_HASH_KEY((char*)"a_m_y_gencaspat_01");
             STREAMING::REQUEST_MODEL(custHash);
             int t = 0;
@@ -151,16 +151,16 @@ namespace AutoShopCutscenes {
                 dummyClient = PED::CREATE_PED(4, custHash, startPos.x, startPos.y, startPos.z, 0.0f, FALSE, TRUE);
                 if (dummyClient) {
                     PED::SET_PED_RANDOM_COMPONENT_VARIATION(dummyClient, FALSE);
-                    CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyClient, (char*)"TUN_CUSTO1", 0, 0, 64);
+                    CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(dummyClient, (Any*)"TUN_CUSTO1", 0, 0, 64);
                 }
-                STREAMING::SET_MODEL_AS_NO_GER_NEEDED(custHash);
+                STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(custHash);
             }
         } else if ((id == CS_END_BAG || id == CS_END_CLIENT_HAND) && clientPed != 0) {
-            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(clientPed, (char*)"CLIENT", 0, 0, 64);
-            if (guard1 != 0) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(guard1, (char*)"CLIENT_BACKUP_1", 0, 0, 64);
-            if (guard2 != 0) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(guard2, (char*)"CLIENT_BACKUP_2", 0, 0, 64);
+            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(clientPed, (Any*)"CLIENT", 0, 0, 64);
+            if (guard1 != 0) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(guard1, (Any*)"CLIENT_BACKUP_1", 0, 0, 64);
+            if (guard2 != 0) CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(guard2, (Any*)"CLIENT_BACKUP_2", 0, 0, 64);
         } else if (id == CS_IMPOUNDED_OUTRO && argEnt1 != 0 && ENTITY::DOES_ENTITY_EXIST(argEnt1)) {
-            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(argEnt1, (char*)"Moody_Car", 0, 0, 64);
+            CUTSCENE::REGISTER_ENTITY_FOR_CUTSCENE(argEnt1, (Any*)"Moody_Car", 0, 0, 64);
             ENTITY::SET_ENTITY_VISIBLE(argEnt1, TRUE, FALSE);
         }
 
