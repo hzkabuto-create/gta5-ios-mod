@@ -14,6 +14,7 @@
 #include "streamer.h"
 #include "ui_input.h"
 #include "apartments.h"
+#include "lifestyle.h"
 #include "fuel_script.h"
 #include "autoshop_cutscenes.h"
 #include "autoshop_base.h"
