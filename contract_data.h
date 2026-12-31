@@ -203,7 +203,7 @@ namespace ContractData {
                 if (CONTROLS::IS_CONTROL_JUST_PRESSED(0, 51)) {
                     CAM::DO_SCREEN_FADE_OUT(500); scriptWait(500);
                     int bId = INTERIOR::GET_INTERIOR_AT_COORDS(895.0f, -3240.0f, -98.0f);
-                    if (INTERIOR::IS_VALID_INTERIOR(bId)) INTERIOR::_LOAD_INTERIOR(bId);
+                    if (INTERIOR::IS_VALID_INTERIOR(bId)) INTERIOR::PIN_INTERIOR_IN_MEMORY(bId);
                     ENTITY::SET_ENTITY_COORDS(playerPed, 899.55f, -3246.03f, -98.04f, FALSE, FALSE, FALSE, TRUE);
                     SpawnMerc("s_m_y_blackops_01", 894.0f, -3236.0f, -98.2f, 180.0f, "WEAPON_CARBINERIFLE");
                     SpawnMerc("s_m_y_blackops_02", 890.0f, -3242.0f, -98.2f, 270.0f, "WEAPON_ASSAULTSHOTGUN");
