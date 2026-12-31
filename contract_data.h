@@ -262,7 +262,7 @@ namespace ContractData {
             float dAvi = GAMEPLAY::GET_DISTANCE_BETWEEN_COORDS(pos.x, pos.y, pos.z, -53.92f, -2522.70f, 6.40f, TRUE);
             if (dAvi < 80.0f && aviPed == 0) {
                 Hash hAvi = GAMEPLAY::GET_HASH_KEY((char*)"ig_avischwartzman_02");
-                if (!STREAMING::IS_MODEL_IN_CDIMAGE(hAvi)) hAvi = GAMEPLAY::GET_HASH_KEY((char*)"ig_lestercrest");
+                if (!STREAMING::IS_MODEL_VALID(hAvi)) hAvi = GAMEPLAY::GET_HASH_KEY((char*)"ig_lestercrest");
                 STREAMING::REQUEST_MODEL(hAvi);
                 int t = 0; while (!STREAMING::HAS_MODEL_LOADED(hAvi) && t < 25) { scriptWait(10); t++; }
                 if (STREAMING::HAS_MODEL_LOADED(hAvi)) {
