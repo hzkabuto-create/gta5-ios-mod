@@ -22,7 +22,7 @@ namespace AutoShopCutscenes {
 
     static bool isPlaying = false;
     static CutsceneID currentId = CS_NONE;
-    static Vector3 startPos = {0.0f, 0.0f, 0.0f};
+    static Vector3 startPos = {};
     static bool teleportBack = false;
     static DWORD invincibilityUntil = 0;
     static Ped dummyPed1 = 0;
@@ -46,7 +46,7 @@ namespace AutoShopCutscenes {
     }
 
     inline int GetClipEndTime(int clip, CutsceneID id) {
-        int total = CUTSCENE::GET_CUTSCENE_TOTAL_TIME();
+        int total = invoke<int>(0xEE53B14A19E480D4); // GET_CUTSCENE_TOTAL_TIME
         if (id == CS_END_BAG) {
             if (clip == 0) return 0;
             if (clip == 1) return 7500;
@@ -93,7 +93,7 @@ namespace AutoShopCutscenes {
         return p;
     }
 
-    inline void StartCutscene(CutsceneID id, Entity argEnt1 = 0, Ped clientPed = 0, Ped guard1 = 0, Ped guard2 = 0, Vector3 origin = {0,0,0}, float originHeading = 0.0f, int playbackFlags = 0, int loadFlag = 0) {
+    inline void StartCutscene(CutsceneID id, Entity argEnt1 = 0, Ped clientPed = 0, Ped guard1 = 0, Ped guard2 = 0, Vector3 origin = {}, float originHeading = 0.0f, int playbackFlags = 0, int loadFlag = 0) {
         currentId = id;
         const char* name = GetCutsceneName(id);
         if (!name || name[0] == '\0') return;
@@ -111,7 +111,7 @@ namespace AutoShopCutscenes {
         if (loadFlag == 0) {
             CUTSCENE::REQUEST_CUTSCENE((char*)name, 8);
         } else {
-            CUTSCENE::REQUEST_CUTSCENE_WITH_PLAYBACK_LIST((char*)name, playbackFlags, loadFlag);
+            invoke<Void>(0xC23DE0E91C30B58C, (char*)name, playbackFlags, loadFlag); // REQUEST_CUTSCENE_WITH_PLAYBACK_LIST
         }
 
         DWORD timeout = GAMEPLAY::GET_GAME_TIMER() + 8000;
