@@ -72,7 +72,7 @@ namespace ContractUD {
 
         goldCollected = 0;
         detectionMeter = 0.0f;
-        PLAYER::SET_PLAYER_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 1.0f);
+        PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 1.0f);
     }
 
     inline Ped SpawnEnemy(const char* modelName, float x, float y, float z, float h, const char* weaponName) {
@@ -375,7 +375,7 @@ namespace ContractUD {
                         goldTrolleyA = 0;
                         goldCollected++;
                         PED::SET_PED_COMPONENT_VARIATION(playerPed, 9, 6, 0, 2);
-                        PLAYER::SET_PLAYER_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 0.85f);
+                        PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 0.85f);
                         AutoShopMod::Notify("~g~Da hot xong xe vang 1/2! Chuong bao dong vang len!");
                     }
                 }
@@ -391,7 +391,7 @@ namespace ContractUD {
                         OBJECT::DELETE_OBJECT(&goldTrolleyB);
                         goldTrolleyB = 0;
                         goldCollected++;
-                        PLAYER::SET_PLAYER_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 0.70f);
+                        PLAYER::SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER(PLAYER::PLAYER_ID(), 0.70f);
                         AutoShopMod::Notify("~g~Da hot day 2/2 xe vang! Chay ra thang may!");
                     }
                 }
