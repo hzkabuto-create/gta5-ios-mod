@@ -266,7 +266,6 @@ namespace AutoShopMod {
             else INTERIOR::_DISABLE_INTERIOR_PROP(interiorId, setName);
         }
 
-        INTERIOR::_SET_INTERIOR_PROP_COLOR(interiorId, (char*)"entity_set_tints", interiorTint);
 
         if (hasBedroom) {
             INTERIOR::_ENABLE_INTERIOR_PROP(interiorId, (char*)"entity_set_bedroom");
