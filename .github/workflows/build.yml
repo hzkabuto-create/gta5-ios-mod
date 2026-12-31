@@ -20,14 +20,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld git curl file
-          curl -fsSL https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64 -o /tmp/ldid
+          curl -fsSL https://github.com -o /tmp/ldid
           chmod +x /tmp/ldid
 
       - name: Tai iPhoneOS SDK
         run: |
-          git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          git clone --depth=1 --filter=blob:none --sparse https://github.com /tmp/sdks
           cd /tmp/sdks
           git sparse-checkout set iPhoneOS16.5.sdk
+
+      - name: Chuan hoa tuong thich header PC sang Clang iOS
+        run: |
+          sed -i 's/SET_MODEL_AS_NO_GER_NEEDED/SET_MODEL_AS_NO_LONGER_NEEDED/g' *.h
+          sed -i '/REGISTER_ENTITY_FOR_CUTSCENE/s/(char\*)/(Any*)/g' *.h
 
       - name: Bien dich file .shv.dylib cho iOS (arm64)
         run: |
@@ -40,6 +45,7 @@ jobs:
             -O2 \
             -shared \
             -fPIC \
+            -fpermissive \
             -Wl,-undefined,dynamic_lookup \
             -Wl,-adhoc_codesign \
             main.cpp \
